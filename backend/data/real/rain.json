@@ -1,0 +1,8 @@
+{
+  "source": "Open-Meteo historical weather archive (ERA5-based)",
+  "url": "https://archive-api.open-meteo.com/v1/archive",
+  "variable": "precipitation_sum",
+  "start": "2012-01-01",
+  "end": "2026-11-30",
+  "fetched": "2026-12-07"
+}
