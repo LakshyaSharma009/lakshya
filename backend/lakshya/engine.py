@@ -3,8 +3,9 @@
 Pipeline for one crop, one season, one stage:
   1. Yield:    LightGBM quantile models give a yield range for every member plot.
                Ranges are conformally calibrated per group (members with/without
-               history, complete/incomplete records), so less-known plots get
-               honestly wider ranges.
+               history, complete/incomplete sowing records, with/without a Soil
+               Health Card, weighed vs self-reported harvests), so less-known
+               plots get honestly wider ranges.
   2. Grade:    LightGBM regressors give each plot's expected Grade A and A+B share.
   3. Delivery: a logistic model gives each member's chance of delivering to the
                FPO, driven by the mandi-vs-FPO price gap, delivery history and
@@ -26,7 +27,7 @@ from scipy.stats import norm
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GroupKFold
 
-from .config import CROPS, QUANTILES
+from .config import CROPS, FEW_SEASONS, QUANTILES
 from .features import (calendar_start, grade_features, n_calendar_weeks, observed_price, season_prices,
                        yield_features)
 
@@ -67,7 +68,15 @@ def pit(qext: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 
 def _group_key(df: pd.DataFrame) -> pd.Series:
-    return df["has_history"].astype(int).astype(str) + df["complete"].astype(int).astype(str)
+    """Mondrian calibration group: history, complete sowing record, soil card missing, self-reported harvest.
+
+    Forecast plots always have reported = 0 (their harvest is what we predict), so the noisy
+    self-reported rows are calibrated on their own and can never narrow anyone else's range.
+    """
+    shc = df["shc_missing"] if "shc_missing" in df else pd.Series(0.0, index=df.index)
+    rep = df["reported"] if "reported" in df else pd.Series(0.0, index=df.index)
+    return (df["has_history"].astype(int).astype(str) + df["complete"].astype(int).astype(str)
+            + shc.fillna(1).astype(int).astype(str) + rep.fillna(0).astype(int).astype(str))
 
 
 # --------------------------------------------------------------------------- yield
@@ -104,6 +113,7 @@ class YieldModel:
         cal = self._apply(oof, keys)
         self.models = self._fit_quantiles(X, y)
         out = df[["planting_id", "year", "crop", "cluster_id", "ypa_ratio"]].copy()
+        out["reported"] = df["reported"].to_numpy() if "reported" in df else 0.0
         out["u"] = pit(extend_quantiles(cal), y)
         for j, t in enumerate(TAUS):
             out[f"q{t}"] = cal[:, j]
@@ -148,6 +158,7 @@ class GradeModel:
         r = pd.DataFrame({"year": d["year"].to_numpy(), "crop": d["crop"].to_numpy(),
                           "e": oof_res["share_a"] / max(self.sd["share_a"], 1e-6)})
         self.rho_g = _between_share(r, ["year", "crop"])
+        yield_u = yield_u[yield_u["reported"] == 0] if "reported" in yield_u else yield_u
         ys = yield_u.assign(z=norm.ppf(yield_u["u"])).groupby(["year", "crop"])["z"].mean()
         gs = r.groupby(["year", "crop"])["e"].mean()
         both = pd.concat([ys, gs], axis=1, keys=["y", "g"]).dropna()
@@ -318,24 +329,34 @@ class Forecaster:
         self.stage = stage
 
     def fit(self, tables: dict[str, pd.DataFrame], frame: pd.DataFrame, train_years: list[int]) -> "Forecaster":
-        hist = frame[frame["year"].isin(train_years) & frame["ypa_ratio"].notna()]
+        # Every completed plot: whether a member delivered is always known to the FPO.
+        done = frame[frame["year"].isin(train_years) & frame["delivered_f"].notna()]
+        # Only plots with a harvest figure (weighed, or self-reported) can teach the yield model.
+        hist = done[done["ypa_ratio"].notna()]
         self.yield_model = YieldModel(self.stage)
         self.oof = self.yield_model.fit(hist)
         self.grade_model = GradeModel(self.stage)
         self.grade_model.fit(hist, self.oof)
-        sp = season_prices(tables, hist)
+        sp = season_prices(tables, done)
         self.delivery_model = DeliveryModel()
-        self.delivery_model.fit(hist, sp)
+        self.delivery_model.fit(done, sp)
         self.price_model = PriceModel()
         self.price_model.fit(sp, self.stage)
         self.timing_model = TimingModel()
-        self.timing_model.fit(hist, self.stage)
+        self.timing_model.fit(done, self.stage)
+        self.train_years = sorted(set(hist["year"]))
         self.dep = self._dependence()
-        self.train_years = list(train_years)
         return self
 
+    @property
+    def few_seasons(self) -> bool:
+        return len(getattr(self, "train_years", [])) < FEW_SEASONS
+
     def _dependence(self) -> Dependence:
-        z = self.oof.assign(e=norm.ppf(self.oof["u"]))
+        # Only weighed harvests: a self-reported figure carries its own reporting error, which is
+        # independent from farm to farm and would make farms look less tied together than they are.
+        weighed = self.oof[self.oof["reported"] == 0] if "reported" in self.oof else self.oof
+        z = weighed.assign(e=norm.ppf(weighed["u"]))
         rho_d = _between_share(z, ["year", "crop"])
         zc = z.copy()
         zc["e"] = zc["e"] - zc.groupby(["year", "crop"])["e"].transform("mean")
@@ -344,8 +365,14 @@ class Forecaster:
         pr = self.price_model.resid.set_index(["year", "crop"])["r"]
         both = pd.concat([season_z, pr], axis=1, keys=["z", "p"]).dropna()
         rho_dp = float(np.clip(both["z"].corr(both["p"]), -0.9, 0.9)) if len(both) > 4 else 0.0
-        return Dependence(rho_d=rho_d, rho_c=max(rho_c, 0.0), rho_dp=rho_dp,
-                          rho_g=self.grade_model.rho_g, rho_dg=self.grade_model.rho_dg)
+        dep = Dependence(rho_d=rho_d, rho_c=max(rho_c, 0.0), rho_dp=rho_dp,
+                         rho_g=self.grade_model.rho_g, rho_dg=self.grade_model.rho_dg)
+        if self.few_seasons:
+            # A handful of seasons cannot pin down how strongly farms move together, and under-estimating
+            # it makes the FPO look safer than it is. Use the same conservative floor as for a new crop.
+            dep = Dependence(rho_d=max(dep.rho_d, 0.35), rho_c=min(dep.rho_c, 0.95 - max(dep.rho_d, 0.35)),
+                             rho_dp=dep.rho_dp, rho_g=max(dep.rho_g, 0.3), rho_dg=dep.rho_dg)
+        return dep
 
     def _latest_price(self, tables, year, crop, asof):
         """Mandi price known at this stage; for a live season, the latest price as of `asof`."""
@@ -363,6 +390,9 @@ class Forecaster:
         rng = np.random.default_rng(seed)
         plots = target.reset_index(drop=True)
         M, S = len(plots), n_sims
+        if M == 0:
+            raise ValueError(f"No sowing records for {spec.name.lower()} in {year} yet. "
+                             f"Record sowing reports to get a forecast.")
         notes: list[str] = []
         fpo = float(tables["seasons"].query("year == @year and crop == @crop")["fpo_price"].iloc[0])
         known_crop = crop in set(self.oof["crop"])
@@ -389,6 +419,9 @@ class Forecaster:
             notes.append(f"{spec.name} has never been grown by this FPO: using district-level yield norms "
                          f"(+/-{int(cv * 100)}% per plot) and agronomist input. Treat as low confidence and keep "
                          f"the firm promise small.")
+        if known_crop and self.few_seasons:
+            notes.append(f"Only {len(self.train_years)} past season(s) of records. Ranges are wide on purpose; "
+                         f"keep the firm promise small until more seasons are recorded.")
         if independent:
             dep = Dependence(0.0, 0.0, 0.0, 0.0, 0.0)
 
@@ -427,7 +460,7 @@ class Forecaster:
 
         q50 = q[:, list(TAUS).index(0.5)] * base_yield * area
         info = plots[["planting_id", "member_id", "name", "cluster_id", "area_acres", "has_history",
-                      "complete"]].copy()
+                      "complete", "shc_missing"]].copy()
         info["yield_q10"] = q[:, list(TAUS).index(0.1)] * base_yield * area
         info["yield_q50"] = q50
         info["yield_q90"] = q[:, list(TAUS).index(0.9)] * base_yield * area

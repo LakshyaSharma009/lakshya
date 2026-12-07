@@ -49,15 +49,24 @@ def contract_volume(sim: SimResult, spec: ContractSpec, weekly: np.ndarray | Non
 
 
 def promise_levels(x: np.ndarray) -> dict[str, float]:
-    """'90% safe' = the volume met in 90% of simulated seasons, i.e. the 10th percentile."""
+    """Safe = the volume met in 9 of 10 simulated seasons (10th percentile); Balanced 7 of 10; Risky 1 of 2."""
     return {k: float(np.quantile(x, 1 - p)) for k, p in PROMISE_LEVELS.items()}
 
 
 def evaluate_promise(x: np.ndarray, volume: float, price_per_kg: float, penalty_per_tonne: float,
-                     distress_price_per_kg: float, firm_volume: float | None = None) -> dict:
-    """Shortfall risk and expected rupee outcomes of promising `volume` tonnes."""
+                     distress_price_per_kg: float, firm_volume: float | None = None,
+                     mandi_price: np.ndarray | None = None, handling_markup: float = 0.10) -> dict:
+    """Shortfall risk and expected rupee outcomes of promising `volume` tonnes.
+
+    `mandi_price` (Rs/kg, one per simulated season, aligned with x) adds the buyer's side of the cost:
+    a buyer left short buys the gap at the mandi plus a handling markup, instead of at the contract price.
+    """
     firm = volume if firm_volume is None else firm_volume
     short_firm = np.maximum(firm - x, 0.0)
+    buyer_cost = None
+    if mandi_price is not None:
+        extra_per_kg = np.maximum(mandi_price * (1 + handling_markup) - price_per_kg, 0.0)
+        buyer_cost = float((short_firm * 1000 * extra_per_kg).mean())
     delivered = np.minimum(x, volume)
     surplus = np.maximum(x - volume, 0.0)
     revenue = delivered * price_per_kg * 1000
@@ -73,31 +82,35 @@ def evaluate_promise(x: np.ndarray, volume: float, price_per_kg: float, penalty_
         "expected_surplus_t": float(surplus.mean()),
         "expected_distress_loss": float((surplus * (price_per_kg - distress_price_per_kg) * 1000).mean()),
         "expected_revenue": float((revenue + surplus_value - penalty).mean()),
+        "buyer_extra_cost": buyer_cost,
     }
 
 
 def board_options(x: np.ndarray, price_per_kg: float, penalty_per_tonne: float,
-                  distress_price_per_kg: float, requested_t: float | None = None) -> list[dict]:
+                  distress_price_per_kg: float, requested_t: float | None = None,
+                  mandi_price: np.ndarray | None = None, handling_markup: float = 0.10) -> list[dict]:
     lv = promise_levels(x)
-    safe, bal, agg = (round(lv["safe90"]), round(lv["safe70"]), round(lv["likely"]))
+    safe, bal, risky = (round(lv["safe"]), round(lv["balanced"]), round(lv["risky"]))
     opts = [
-        ("safe", "Safe", "Promise only what we are 90% sure of.", safe, None),
-        ("balanced", "Balanced", "70% sure. More volume, some penalty risk.", bal, None),
-        ("aggressive", "Aggressive", "Promise the most likely harvest. A coin flip.", agg, None),
+        ("safe", "Safe", "Met in 9 of 10 seasons.", safe),
+        ("balanced", "Balanced", "Met in 7 of 10 seasons. More volume, some penalty risk.", bal),
+        ("risky", "Risky", "Met in 1 of 2 seasons. The most likely harvest.", risky),
     ]
-    optional = max(round(lv["safe70"] - lv["safe90"]), 0)
+    optional = max(round(lv["balanced"] - lv["safe"]), 0)
+    kw = dict(mandi_price=mandi_price, handling_markup=handling_markup)
     out = []
-    for key, name, desc, vol, _ in opts:
-        r = evaluate_promise(x, vol, price_per_kg, penalty_per_tonne, distress_price_per_kg)
+    for key, name, desc, vol in opts:
+        r = evaluate_promise(x, vol, price_per_kg, penalty_per_tonne, distress_price_per_kg, **kw)
         out.append({"key": key, "name": name, "description": desc, **r})
     split = evaluate_promise(x, safe + optional, price_per_kg, penalty_per_tonne, distress_price_per_kg,
-                             firm_volume=safe)
+                             firm_volume=safe, **kw)
     out.append({"key": "split", "name": "Split contract",
-                "description": f"{safe} t firm now, plus {optional} t optional confirmed near harvest.",
+                "description": f"{safe} t firm now, plus {optional} t optional, confirmed closer to harvest. "
+                               f"No penalty on the optional part.",
                 "optional_t": float(optional), **split})
     if requested_t:
-        r = evaluate_promise(x, requested_t, price_per_kg, penalty_per_tonne, distress_price_per_kg)
-        out.append({"key": "requested", "name": "Buyer's request",
+        r = evaluate_promise(x, requested_t, price_per_kg, penalty_per_tonne, distress_price_per_kg, **kw)
+        out.append({"key": "requested", "name": "Buyer's ask",
                     "description": f"What the buyer asked for: {requested_t:g} t.", **r})
     risk = lambda p: "Low" if p <= 0.15 else ("Medium" if p <= 0.35 else "High")
     for o in out:
@@ -190,8 +203,8 @@ def topup_table(sim: SimResult, spec: ContractSpec, mandi_price: float | None, t
         p_mean = float(sim.delivery_prob(topup=t, price=mandi_price).mean())
         rows.append({
             "topup_per_kg": t,
-            "safe90_t": lv["safe90"], "safe70_t": lv["safe70"], "likely_t": lv["likely"],
-            "gain_safe90_t": lv["safe90"] - base_x["safe90"],
+            "safe_t": lv["safe"], "balanced_t": lv["balanced"], "risky_t": lv["risky"],
+            "gain_safe_t": lv["safe"] - base_x["safe"],
             "avg_delivery_prob": p_mean,
             "expected_cost": float((delivered_total * t * 1000).mean()),
         })

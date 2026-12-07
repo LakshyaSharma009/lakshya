@@ -35,8 +35,8 @@ def test_quantile_sampling_reproduces_the_predicted_quantiles():
 def test_promise_levels_and_penalty_math():
     x = np.arange(0, 100.0) + 0.5  # uniform 0.5..99.5
     lv = promise_levels(x)
-    assert lv["safe90"] == pytest.approx(10.4, abs=0.2)
-    assert lv["safe90"] < lv["safe70"] < lv["likely"]
+    assert lv["safe"] == pytest.approx(10.4, abs=0.2)
+    assert lv["safe"] < lv["balanced"] < lv["risky"]
     r = evaluate_promise(x, 50, price_per_kg=10, penalty_per_tonne=1000, distress_price_per_kg=4)
     assert r["p_shortfall"] == pytest.approx(0.5)
     assert r["expected_shortfall_t"] == pytest.approx(12.5, abs=0.01)
@@ -50,8 +50,8 @@ def test_board_options_are_ordered_by_risk():
     x = np.random.default_rng(1).normal(100, 20, 20_000)
     opts = {o["key"]: o for o in board_options(x, 13, 5000, 6, requested_t=120)}
     assert opts["safe"]["p_shortfall"] == pytest.approx(0.10, abs=0.01)
-    assert opts["safe"]["volume_t"] < opts["balanced"]["volume_t"] < opts["aggressive"]["volume_t"]
-    assert opts["safe"]["expected_penalty"] < opts["balanced"]["expected_penalty"] < opts["aggressive"]["expected_penalty"]
+    assert opts["safe"]["volume_t"] < opts["balanced"]["volume_t"] < opts["risky"]["volume_t"]
+    assert opts["safe"]["expected_penalty"] < opts["balanced"]["expected_penalty"] < opts["risky"]["expected_penalty"]
     assert opts["split"]["firm_t"] == opts["safe"]["volume_t"]
     assert opts["requested"]["volume_t"] == 120
 

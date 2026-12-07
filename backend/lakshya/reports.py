@@ -1,10 +1,15 @@
 """Farmer reporting prototype: parse short WhatsApp / voice-transcribed messages.
 
+This simulates what members would send. It is not connected to WhatsApp.
+
 Members can write in English or Kannada (or a mix), e.g.
     "SOW TOMATO 1.5"                  "ಬಿತ್ತನೆ ಟೊಮೆಟೊ ೧.೫ ಎಕರೆ"
+    "SOW TOMATO 1 acre 20 gunta"      "ಬಿತ್ತನೆ ಟೊಮೆಟೊ 1 ಎಕರೆ 20 ಗುಂಟೆ"    (40 guntas = 1 acre)
     "CROP GOOD" / "PEST"              "ಬೆಳೆ ಚೆನ್ನಾಗಿದೆ" / "ಕೀಟ ಬಾಧೆ"
     "HARVEST 12/01"                   "ಕಟಾವು 12/01"
     "PRICE"                           "ಬೆಲೆ"
+A shared location arrives as a structured {lat, lon} message, the way the WhatsApp Cloud API
+delivers location messages; it is handled by the service, not by this text parser.
 """
 from __future__ import annotations
 
@@ -33,6 +38,10 @@ CONDITION_WORDS = {
     "pest": ["pest", "insect", "disease", "ಕೀಟ", "ರೋಗ", "ಹುಳು"],
 }
 CROP_KN = {"tomato": "ಟೊಮೆಟೊ", "onion": "ಈರುಳ್ಳಿ", "chilli": "ಮೆಣಸಿನಕಾಯಿ"}
+CROP_EN = {"tomato": "tomato", "onion": "onion", "chilli": "green chilli"}
+ACRE_WORDS = r"(?:acres?|ac|ekare|ಎಕರೆ)"
+GUNTA_WORDS = r"(?:guntas?|gunthas?|gunte|ಗುಂಟೆ|ಗುಂಟ)"
+GUNTAS_PER_ACRE = 40
 
 
 @dataclass
@@ -54,6 +63,20 @@ def _has(text: str, words: list[str]) -> bool:
 
 def detect_language(text: str) -> str:
     return "kn" if re.search(r"[ಀ-೿]", text) else "en"
+
+
+def parse_area(t: str) -> tuple[float | None, str]:
+    """Acres from '1.5', '1.5 acres', '1 acre 20 gunta', '20 guntas'. Returns (acres, rest of the text)."""
+    m = re.search(rf"(\d+(?:\.\d+)?)(?:\s*{ACRE_WORDS}\s*|\s+)(\d+(?:\.\d+)?)\s*{GUNTA_WORDS}", t)
+    if m:
+        return float(m.group(1)) + float(m.group(2)) / GUNTAS_PER_ACRE, t.replace(m.group(0), " ")
+    m = re.search(rf"(\d+(?:\.\d+)?)\s*{GUNTA_WORDS}", t)
+    if m:
+        return float(m.group(1)) / GUNTAS_PER_ACRE, t.replace(m.group(0), " ")
+    m = re.search(r"\d+(?:\.\d+)?", t)
+    if m:
+        return float(m.group(0)), t.replace(m.group(0), " ", 1)
+    return None, t
 
 
 def parse(text: str, today: date) -> Parsed:
@@ -82,13 +105,13 @@ def parse(text: str, today: date) -> Parsed:
         except ValueError:
             p.problems.append("date")
         t = t.replace(m.group(0), " ")
-    nums = re.findall(r"\d+(?:\.\d+)?", t)
-    if nums and intent == "sow":
-        a = float(nums[0])
-        if 0.05 <= a <= 50:
-            p.area = a
-        else:
-            p.problems.append("area")
+    if intent == "sow":
+        a, t = parse_area(t)
+        if a is not None:
+            if 0.05 <= a <= 50:
+                p.area = round(a, 3)
+            else:
+                p.problems.append("area")
     if intent == "condition":
         for cond in ("pest", "poor", "average", "good"):
             if _has(t, CONDITION_WORDS[cond]):
@@ -101,22 +124,40 @@ def parse(text: str, today: date) -> Parsed:
     return p
 
 
+def fmt_area(acres: float, kn: bool = False) -> str:
+    """1.5 -> '1 acre 20 guntas'."""
+    whole = int(acres)
+    guntas = round((acres - whole) * GUNTAS_PER_ACRE)
+    if guntas == GUNTAS_PER_ACRE:
+        whole, guntas = whole + 1, 0
+    a, g = ("ಎಕರೆ", "ಗುಂಟೆ") if kn else ("acre" if whole == 1 else "acres", "guntas")
+    if guntas and whole:
+        return f"{whole} {a} {guntas} {g}"
+    if guntas:
+        return f"{guntas} {g}"
+    return f"{whole} {a}"
+
+
+PROBLEM_KN = {"area": "ವಿಸ್ತೀರ್ಣ", "crop": "ಬೆಳೆ", "date": "ದಿನಾಂಕ"}
+
+
 def reply(p: Parsed, name: str, fpo_price: float | None = None, expected_delivery: str | None = None) -> str:
     kn = p.language == "kn"
     if p.intent == "help" or p.intent == "unknown":
         if kn:
-            return ("ನಮಸ್ಕಾರ! ಹೀಗೆ ಕಳುಹಿಸಿ:\n• ಬಿತ್ತನೆ ಟೊಮೆಟೊ 1.5 ಎಕರೆ\n• ಬೆಳೆ ಚೆನ್ನಾಗಿದೆ / ಕೀಟ\n"
-                    "• ಕಟಾವು 12/01\n• ಬೆಲೆ")
-        return ("Namaskara! You can send:\n• SOW TOMATO 1.5 (acres)\n• CROP GOOD / POOR / PEST\n"
-                "• HARVEST 12/01\n• PRICE")
+            return ("ನಮಸ್ಕಾರ! ಹೀಗೆ ಕಳುಹಿಸಿ:\n- ಬಿತ್ತನೆ ಟೊಮೆಟೊ 1 ಎಕರೆ 20 ಗುಂಟೆ\n- ಬೆಳೆ ಚೆನ್ನಾಗಿದೆ / ಕೀಟ\n"
+                    "- ಕಟಾವು 12/01\n- ಬೆಲೆ\n- ನಿಮ್ಮ ಹೊಲದ ಸ್ಥಳ ಹಂಚಿ")
+        return ("Namaskara! You can send:\n- SOW TOMATO 1 acre 20 gunta\n- CROP GOOD / POOR / PEST\n"
+                "- HARVEST 12/01\n- PRICE\n- your plot's location")
     if p.problems:
-        missing = ", ".join(p.problems)
-        return (f"ಕ್ಷಮಿಸಿ, ಅರ್ಥವಾಗಲಿಲ್ಲ ({missing}). ಉದಾ: ಬಿತ್ತನೆ ಟೊಮೆಟೊ 1.5 ಎಕರೆ" if kn
-                else f"Sorry, I could not read the {missing}. Example: SOW TOMATO 1.5")
+        if kn:
+            missing = ", ".join(PROBLEM_KN.get(x, x) for x in p.problems)
+            return f"ಕ್ಷಮಿಸಿ, ಅರ್ಥವಾಗಲಿಲ್ಲ ({missing}). ಉದಾ: ಬಿತ್ತನೆ ಟೊಮೆಟೊ 1 ಎಕರೆ 20 ಗುಂಟೆ"
+        return f"Sorry, I could not read the {', '.join(p.problems)}. Example: SOW TOMATO 1 acre 20 gunta"
     if p.intent == "sow":
         if kn:
-            return f"ಧನ್ಯವಾದಗಳು {name}! ನಿಮ್ಮ ಬಿತ್ತನೆ ದಾಖಲಾಗಿದೆ: {CROP_KN[p.crop]}, {p.area:g} ಎಕರೆ."
-        return f"Thank you {name}! Sowing recorded: {p.crop}, {p.area:g} acres. The FPO forecast is updated."
+            return f"ಧನ್ಯವಾದಗಳು {name}! ನಿಮ್ಮ ಬಿತ್ತನೆ ದಾಖಲಾಗಿದೆ: {CROP_KN[p.crop]}, {fmt_area(p.area, True)}."
+        return f"Thank you {name}! Sowing recorded: {CROP_EN[p.crop]}, {fmt_area(p.area)}."
     if p.intent == "condition":
         cond = p.condition or "noted"
         if kn:
@@ -125,12 +166,24 @@ def reply(p: Parsed, name: str, fpo_price: float | None = None, expected_deliver
         extra = " An agronomist will visit soon." if cond in ("poor", "pest") else ""
         return f"Thank you {name}! Crop condition recorded as '{cond}'.{extra}"
     if p.intent == "harvest":
-        when = p.when.strftime("%d %b") if p.when else "-"
+        when = p.when.strftime("%d %b") if p.when else "not given"
         return (f"ಧನ್ಯವಾದಗಳು {name}! ಕಟಾವು ದಿನಾಂಕ ದಾಖಲಾಗಿದೆ: {when}." if kn
                 else f"Thank you {name}! Expected harvest date recorded: {when}.")
     if p.intent == "price":
-        price = f"₹{fpo_price:.2f}/kg" if fpo_price else "-"
+        price = f"Rs {fpo_price:.2f}/kg" if fpo_price else "not set yet"
         if kn:
             return f"ಈ ಋತುವಿನ FPO ಖರೀದಿ ಬೆಲೆ {price}. ಪಾವತಿ ವಿತರಣೆಯ 7 ದಿನಗಳ ಒಳಗೆ."
         return f"This season's FPO purchase price is {price}. Payment within 7 days of delivery."
     return "OK"
+
+
+def location_reply(name: str, kn: bool, attached: bool, km_from_village: float | None) -> str:
+    far = km_from_village is not None and km_from_village > 15
+    if kn:
+        if not attached:
+            return f"ಧನ್ಯವಾದಗಳು {name}! ಸ್ಥಳ ಸಿಕ್ಕಿದೆ. ಮೊದಲು ಬಿತ್ತನೆ ವರದಿ ಕಳುಹಿಸಿ, ನಂತರ ಸ್ಥಳವನ್ನು ಹೊಲಕ್ಕೆ ಸೇರಿಸುತ್ತೇವೆ."
+        return f"ಧನ್ಯವಾದಗಳು {name}! ನಿಮ್ಮ ಹೊಲದ ಸ್ಥಳ ದಾಖಲಾಗಿದೆ." + (" ಇದು ನಿಮ್ಮ ಊರಿನಿಂದ ದೂರವಿದೆ, ಸಿಬ್ಬಂದಿ ಪರಿಶೀಲಿಸುತ್ತಾರೆ." if far else "")
+    if not attached:
+        return f"Thank you {name}! Location received. Send a sowing report first and we will attach it to the plot."
+    return f"Thank you {name}! Your plot's location is recorded." + (
+        " It is far from your village, so FPO staff will check it." if far else "")
