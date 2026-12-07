@@ -161,9 +161,9 @@ def reply(p: Parsed, name: str, fpo_price: float | None = None, expected_deliver
     if p.intent == "condition":
         cond = p.condition or "noted"
         if kn:
-            extra = " ಕೃಷಿ ಸಲಹೆಗಾರರು ಶೀಘ್ರದಲ್ಲೇ ಭೇಟಿ ನೀಡುತ್ತಾರೆ." if cond in ("poor", "pest") else ""
+            extra = " FPO ಕ್ಷೇತ್ರ ಸಿಬ್ಬಂದಿಗೆ ಈ ವರದಿ ತಲುಪಿದೆ." if cond in ("poor", "pest") else ""
             return f"ಧನ್ಯವಾದಗಳು {name}! ಬೆಳೆ ಸ್ಥಿತಿ ದಾಖಲಾಗಿದೆ.{extra}"
-        extra = " An agronomist will visit soon." if cond in ("poor", "pest") else ""
+        extra = " The FPO field staff can see this report." if cond in ("poor", "pest") else ""
         return f"Thank you {name}! Crop condition recorded as '{cond}'.{extra}"
     if p.intent == "harvest":
         when = p.when.strftime("%d %b") if p.when else "not given"
@@ -172,8 +172,8 @@ def reply(p: Parsed, name: str, fpo_price: float | None = None, expected_deliver
     if p.intent == "price":
         price = f"Rs {fpo_price:.2f}/kg" if fpo_price else "not set yet"
         if kn:
-            return f"ಈ ಋತುವಿನ FPO ಖರೀದಿ ಬೆಲೆ {price}. ಪಾವತಿ ವಿತರಣೆಯ 7 ದಿನಗಳ ಒಳಗೆ."
-        return f"This season's FPO purchase price is {price}. Payment within 7 days of delivery."
+            return f"ಈ ಋತುವಿನ FPO ಖರೀದಿ ಬೆಲೆ {price}."
+        return f"This season's FPO purchase price is {price}."
     return "OK"
 
 

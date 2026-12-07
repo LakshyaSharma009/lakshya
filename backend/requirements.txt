@@ -8,6 +8,7 @@ uvicorn[standard]>=0.30
 sqlalchemy>=2.0
 pydantic>=2.7
 joblib>=1.4
+openpyxl>=3.1   # Excel import and templates
 # PostgreSQL (optional): psycopg[binary]>=3.2
 # tests
 pytest>=8.0
