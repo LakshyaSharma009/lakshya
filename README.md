@@ -1,55 +1,86 @@
-# Lakshya: supply targets farmer collectives can actually hit
+# Lakshya: supply promises farmer collectives can actually keep
 
 **Problem 6.4 · Agriculture & Food Processing.** Food processors cannot rely on Farmer Producer Organisations (FPOs) for steady supply, because FPOs don't know how much they will have, how good it will be, or how much members will actually deliver.
 
-Lakshya doesn't just predict yield. It tells the FPO board **how much it can safely promise a buyer**, how confident it is (90% safe, 70% safe, most likely), and **what falling short would cost in rupees**. It also proves, on past seasons, that its confidence is honest. The board makes the final decision.
-
-![stack](https://img.shields.io/badge/Python-LightGBM%20%C2%B7%20NumPy%20%C2%B7%20FastAPI-1f5a40) ![stack](https://img.shields.io/badge/React-Recharts%20%C2%B7%20Vite-e9a43a) ![tests](https://img.shields.io/badge/tests-24%20passing-2b7a55)
+Lakshya tells an FPO **how much it can safely promise a buyer**, at three levels (Safe: met in 9 of 10 seasons; Balanced: 7 of 10; Risky: 1 of 2), and **what falling short would cost in rupees**. It checks on past seasons that "9 of 10" is honest. The board decides and signs; Lakshya never marks a contract signed by itself.
 
 ## What's in the app
 
-| Screen | What the board / team gets |
+| Area | Who uses it | What it does |
+|---|---|---|
+| **This season** | Manager | One sentence: how much Grade A (or A or B) can be safely promised, what is already promised and what is still safe. What changed since last week and why. Up to three things that need attention. How the number is built, how sure we are by stage, deliveries week by week, mandi vs FPO price. |
+| **Buyer requests** | Board | Every contract with how often it would be met and what has been delivered so far. A 4-step flow for a new request: terms, options (Safe, Balanced, Risky, Split contract, the buyer's ask, or your own number) with rupee costs and the buyer's side, the effect on all other contracts, then "Record as proposed". Signing and deleting go through a confirmation, and delete has Undo. |
+| **Record data** | Field staff, collection point | Delivery (kg per grade, optimistic save with Undo, a plausibility check against plot size, running total for the day), sowing report (acres and guntas, GPS / village / coordinates, Soil Health Card), field visit (visit list ranked by uncertainty, condition, Grade A estimate, photo, satellite greenness chart), import from Excel or CSV with a row-by-row preview, members, season settings (prices, date and stage, data sources, retrain, close season), and a simulated WhatsApp chat. |
+| **Track record** | Board, manager | How often past Safe promises were kept, a season replay you can step through, why adding up farms separately is wrong, and details for analysts. |
+| **Buyer report** (`/report`) | Buyers | A standalone, printable page with FPO totals only. No PIN needed and no member data. |
+
+All staff screens need the staff PIN (`LAKSHYA_STAFF_PIN`, default `2468`; the PIN screen shows the default only in demo mode). The interface is in English and Kannada.
+
+## Field questions answered
+
+| Question from the problem statement | Where Lakshya answers it |
 |---|---|
-| **Season outlook** | Safe promise levels for each crop and grade, how the number is built (harvest → grade → delivery → shared-shock margin), how the range narrows by stage, week-by-week deliveries with buyer windows, mandi vs FPO price, early-warning alerts |
-| **Board decision room** | For any buyer request: *Safe / Balanced / Aggressive / Split contract* options, each with chance of shortfall, expected and bad-year penalty, and expected revenue. A live "if we promise X t" slider. Records the board's decision (the tool never signs) |
-| **Side-selling & price** | Drag the mandi price: how many members still deliver, and what a ₹/kg top-up buys in extra safe tonnes (and what it costs) |
-| **Contracts** | All buyers checked together: each simulated season's deliveries are allocated week by week, so the same tonne is never promised twice. Shows remaining safe headroom |
-| **Season replay** | Re-run any past season stage by stage (sowing → mid-season → before harvest), then reveal what actually happened |
-| **Honesty check** | Backtest over 16 crop-seasons: how often "90% safe" was really met, plot-level calibration curves, side-selling model check, automatic widening, and the comparison with naively adding up plot forecasts |
-| **Buyer trust report** | A printable, shareable track record of promises vs deliveries, with FPO-level totals only |
-| **Field & WhatsApp** | Agronomist visit list (plots that add most uncertainty) and a working WhatsApp/voice prototype in **Kannada and English**. A sowing report updates the forecast instantly |
+| How far off are the volume estimates? | **Track record**: kept / not kept per season, the season replay, and the coverage tables for analysts. |
+| Which grades does the buyer pay for? | The **grade rule** on every request and on the home screen: Grade A only, or Grade A or B. |
+| Why do members sell elsewhere? | The **delivery model** (price gap, payment delay, past record) and the **price risk panel** with top-up costs. |
+| What do members record? | **Sowing report** and the **WhatsApp** simulator (sowing, crop condition, harvest date, location). |
+| What happens on a shortfall? | **Rupee penalties** for every option: expected penalty, penalty in a bad year, and the buyer's extra cost. |
+| How can a forecast be made credible to a buyer? | The **buyer report**: promised vs delivered for every past season, worked out only from what was known at the time. |
 
 ## How the forecast works
 
-1. **Yield:** LightGBM quantile models (9 quantiles) give a yield range for each member plot at each stage. Stage features: sowing records and history at sowing; plus IMD rainfall and Sentinel-2 NDVI (village-cluster level) mid-season; plus agronomist field checks before harvest.
-2. **Honest ranges:** cross-fitted, **Mondrian split-conformal calibration** (implemented in `engine.py`). Members with no history and incomplete records get their own calibration groups, so missing data makes ranges wider, never narrower.
-3. **Grade:** LightGBM regressors for the Grade A and A+B shares. Grade is learned only from produce that reached the collection point.
-4. **Delivery / side-selling:** a logistic model of each member's chance to deliver, from the mandi-vs-FPO price gap, past delivery record and last season's payment delay.
-5. **Combine:** 10,000 simulated seasons with a Gaussian copula. The district and village-cluster correlations are **estimated from past forecast errors**, not assumed. The same district shock moves the mandi price (bad harvest → higher prices → more side-selling). Harvest timing is simulated too, so contracts with delivery windows are counted correctly.
-6. **Promise levels:** the 90%-safe volume is the 10th percentile of simulated deliveries. Each option gets its rupee cost from the contract's penalty, price and distress-sale terms.
-7. **Honesty check:** a rolling-origin backtest (each season forecast only from earlier seasons). Ranges are widened automatically **only when misses are statistically too frequent** (binomial test), and the factor for season *Y* is learned only from seasons before *Y*.
+1. **Yield:** LightGBM quantile models give a yield range for each member plot at each stage. Features: sowing record, member history and optional Soil Health Card values at sowing; plus rainfall and crop greenness mid-season; plus field visits before harvest. Missing values are filled with the village median plus a "missing" flag.
+2. **Honest ranges:** cross-fitted **Mondrian split-conformal calibration**. Members with no history, incomplete records and self-reported harvests get their own calibration groups, so missing data makes ranges wider, never narrower.
+3. **Grade:** models for the Grade A and A+B shares, learned only from produce that reached the collection point.
+4. **Delivery (side-selling):** a logistic model of each member's chance to deliver, from the mandi-vs-FPO price gap, past delivery record and last season's payment delay.
+5. **Combine:** 10,000 simulated seasons with a Gaussian copula. District and village correlations are estimated from past forecast errors, with a floor when there are few seasons. The same district shock moves the mandi price (bad harvest, higher prices, more side-selling). Harvest timing is simulated too, so delivery dates in contracts are counted correctly.
+6. **Promise levels:** Safe is the 10th percentile of simulated deliveries, Balanced the 30th, Risky the 50th.
+7. **Checking it:** a rolling-origin backtest (each season forecast only from earlier seasons). Ranges are widened only when misses are statistically too frequent (one-sided binomial test), and the factor for season *Y* is learned only from seasons before *Y*.
 
-### Backtest results (synthetic FPO, 2018–2025, tomato + onion = 16 seasons)
+Re-simulating after any data change takes well under a second (the warm `/api/advisor` call measured 9 to 22 ms locally). Retraining runs only on "Close season" or "Retrain models", as a background job with a progress bar; the old models keep serving until the new ones are ready.
 
-| Stage | "90% safe" kept | "70% safe" kept | Median error | Naive sum of plots: 90% kept |
-|---|---|---|---|---|
-| At sowing | 81% | 69% | 36% | 75% |
-| Mid-season | 88% | 69% | 29% | 81% |
-| Before harvest | 81% | 75% | 22% | 69% |
+## Backtest (synthetic FPO, 2018 to 2025, tomato and onion, 16 seasons)
 
-Plot-level calibration for members with history is within ±2 points of nominal at every quantile (e.g. stated 10% → observed 9.8%). With 16 seasons, 2–3 misses of a 90% promise is statistically consistent with an honest forecast. One of them is the 2019 tomato price spike, when members sold almost everything outside the FPO.
+| Stage | Safe kept, v1 | Safe kept, v2 | Balanced kept, v1 | Balanced kept, v2 | Typical error (WAPE), v1 | v2 | Adding up farms: Safe kept, v1 | v2 |
+|---|---|---|---|---|---|---|---|---|
+| At sowing | 81% | 81% | 69% | 69% | 36% | 35% | 75% | 75% |
+| Mid-season | 88% | 88% | 69% | 69% | 29% | 29% | 81% | 75% |
+| Before harvest | 81% | 81% | 75% | 75% | 22% | 21% | 69% | 69% |
+
+**Why the numbers moved, and why they barely did.** v2 removed two things a real FPO never has: the harvest amount of members who sold elsewhere, and an invented `soil_score`. The first reseed after that was worse (Safe kept 81 / 81 / 69%, forecasts about 13% high, widening stuck at 2.0). That was two bugs, not the honesty changes themselves: the delivery and timing models were being trained only on plots with a weighed harvest, which drops exactly the members who side-sold, and the dependence between farms was estimated from self-reported harvests as well as weighed ones. Both were fixed (the delivery model now trains on every completed plot; dependence uses weighed rows only). The numbers then came back close to v1. Nothing was tuned to get back to 90%. With 16 seasons, 2 or 3 misses of a 9-in-10 promise is within normal luck; one miss is the 2019 tomato price spike, when members sold almost everything outside the FPO.
 
 ## Data: important
 
-Real FPO records were not available, so **all data is synthetic**. It comes from `backend/lakshya/synth.py`: one FPO with 308 members in 12 village clusters, 2012–2026, tomato and onion, plus green chilli as a new crop in 2026. The generator deliberately includes the hard parts:
+Real FPO records were not available, so **the FPO is simulated**. `backend/lakshya/synth.py` generates one FPO with 308 members in 12 villages, 2012 to 2026, tomato and onion, plus green chilli as a new crop in 2026. It includes the hard parts: shared rain and pest shocks, missing sowing dates, grades seen only for delivered produce, and price-driven side-selling. The FPO only "weighs" what is delivered; about 40% of members who sold elsewhere self-report a noisy harvest figure.
 
-- shared rain and pest shocks, some visible only late in the season
-- small plots, with satellite data at cluster level only
-- missing sowing dates
-- grades observed only for delivered produce
-- price-driven side-selling, where bad seasons raise mandi prices
+| Source | Status in the demo | How to use real data |
+|---|---|---|
+| Rainfall | Simulated by default. Real daily rainfall for the 12 village points is cached in `backend/data/real/rain.csv` (Open-Meteo archive, `scripts/fetch_rain.py`). | `python -m lakshya.seed --real-weather` drives the generator with the real rainfall anomaly, so simulated yields match the rain shown. Season settings then shows rainfall as real. |
+| Mandi prices | Simulated, and labelled "Simulated mandi price". | Put Agmarknet CSV exports (Arrival Date, Market, Commodity, Modal Price in Rs/quintal) in `backend/data/real/prices/`. |
+| Satellite greenness (NDVI) | Simulated, and labelled so. | `scripts/fetch_ndvi.py` (Sentinel-2 via Earth Engine) writes `backend/data/real/ndvi.csv`. It was **not run**: no Earth Engine credentials were available. |
 
-The current season also includes a **demo scenario**: tomato mandi prices are rising, which triggers the side-selling and "contracts at risk" alerts. The table schemas mirror the real sources (member sowing records, collection-point history, IMD weather, Sentinel-2 NDVI, Agmarknet prices, field visits), so real data can replace the generator without changing the models.
+**A correction about satellite data.** The previous README said plots are too small for satellite data. That was wrong. Sentinel-2 has 10 m pixels, and a 1-acre plot (about 4,047 m², a circle of about 36 m radius) covers roughly 40 pixels. The real limits are unknown plot locations, clouds during the monsoon and early rabi, and mixed cropping inside one plot. That is why Lakshya asks for a GPS pin and falls back to the village average when there is none.
+
+Cold start: `python -m lakshya.seed --history-from 2023` builds an FPO with only a few seasons of records. Ranges become wide, the home screen says "Only N past seasons of records", and Track record handles having too few seasons.
+
+## Known limits
+
+- **The track record is simulated.** The demo seasons come from a generator that shares the model's assumptions, so a good backtest shows the method works under those assumptions, not yet in the field.
+- **Selection bias.** The yield model learns from weighed deliveries plus self-reported harvests. Members who sell elsewhere cluster in high-price seasons, so those seasons are under-represented in training.
+- **Grading assumption.** The model assumes each member's delivery is graded separately. Many collection points grade a whole lot together. To check with a real FPO.
+- **Deliveries recorded this season do not feed the forecast yet.** They count toward contract progress and are used when the season is closed and the models retrained.
+- **Self-reported harvests** are noisy (about ±20%) and get their own calibration group, which widens ranges.
+- **Kannada.** All staff screens, the WhatsApp simulator and the buyer report are translated, but the Kannada was written without a native speaker and **must be reviewed by one** before field use. Details for analysts stay in English.
+- **Small sample.** 16 crop-seasons is enough to catch a badly wrong forecast, not to prove a good one.
+
+## Out of scope
+
+Not built, and not faked:
+
+- Real WhatsApp Business API integration (needs Meta business verification). The chat is a labelled simulation.
+- AgriStack or Karnataka Bhoomi plot-boundary integration.
+- Production authentication beyond the staff PIN.
+- More than one FPO.
 
 ## Run it
 
@@ -65,34 +96,39 @@ Manual setup on any OS:
 ```bash
 python -m venv .venv && .venv/bin/pip install -r backend/requirements.txt   # Windows: .venv\Scripts\...
 cd frontend && npm install && npx vite build && cd ..
-cd backend && ../.venv/bin/python -m lakshya.seed        # data -> backtest -> models
+cd backend && ../.venv/bin/python -m lakshya.seed        # data, backtest, models
 ../.venv/bin/python -m uvicorn lakshya.api:app --port 8000
 ```
 
+- **Staff PIN:** set `LAKSHYA_STAFF_PIN` to anything other than the default before real use.
 - **Frontend dev mode:** `cd frontend && npm run dev` serves http://localhost:5173 and proxies `/api` to port 8000.
-- **Tests:** `cd backend && ../.venv/bin/python -m pytest -q`. The tests run against a temporary copy of the database.
+- **Tests:** `cd backend && ../.venv/bin/python -m pytest -q` (57 tests). They run against a temporary copy of the database.
 - **API docs:** http://127.0.0.1:8000/docs
 - **PostgreSQL:** set `DATABASE_URL=postgresql+psycopg://...` and install `psycopg[binary]`. SQLite is the default.
-- **Docker / deploy:** `docker build -t lakshya . && docker run -p 8000:8000 lakshya`. A single container serves both the app and the API. Works on Render, Railway, Fly.io and similar.
+- **Docker:** `docker build -t lakshya . && docker run -p 8000:8000 -e LAKSHYA_STAFF_PIN=... lakshya`. One container serves the app and the API.
 
 ## Project layout
 
 ```
 backend/lakshya/
-  synth.py       synthetic FPO generator
+  synth.py       simulated FPO generator (optionally driven by real rainfall)
+  realdata.py    loaders for real rainfall, Agmarknet prices and NDVI
   features.py    stage-aware features (no look-ahead)
   engine.py      yield / grade / delivery / price / timing models + Monte Carlo
   decisions.py   promise levels, rupee options, split contracts, ledger, top-ups
-  backtest.py    honesty check + automatic widening
-  reports.py     WhatsApp / voice parser (Kannada + English)
-  service.py     caching service      api.py   FastAPI
-  seed.py        build everything      db.py    schema (SQLAlchemy)
-frontend/src/    React app (pages/, styles.css, i18n.jsx)
+  backtest.py    rolling-origin check + automatic widening
+  reports.py     WhatsApp message parser (Kannada + English)
+  service.py     data entry, imports, caching      api.py   FastAPI + staff PIN
+  seed.py        build everything                   db.py    schema (SQLAlchemy)
+backend/data/real/   cached real data (rain.csv)
+scripts/         fetch_rain.py, fetch_ndvi.py, contrast.py
+frontend/src/    React app: App.jsx (shell, router), pages/, ui.jsx, charts.jsx, i18n.jsx, styles.css
+DESIGN.md        design direction, reasons and the colour contrast table
 ```
 
 ## Boundaries respected
 
-- Every forecast states its confidence.
-- The tool shows options and costs, never a single "do this". The board records its own decision.
-- Buyers see FPO-level totals only. Member data stays with the FPO and is used with consent.
-- Kannada interface strings are a first pass and should be reviewed by a native speaker before field use.
+- Every number says how sure it is.
+- Lakshya shows options and their costs. The board decides and signs.
+- Buyers see FPO totals only. Member data stays with the FPO.
+- Anything simulated is labelled as simulated.
