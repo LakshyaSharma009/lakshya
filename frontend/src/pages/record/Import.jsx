@@ -1,6 +1,7 @@
 // Import from Excel: template, preview with a status per row, confirm suggestions, then one commit.
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
+import { Link } from "../../App.jsx";
 import { downloadFile } from "../../components.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, fileToBase64 } from "../../lib.js";
@@ -71,7 +72,7 @@ export default function Import() {
   const cols = COLUMNS[kind].filter((c) => preview?.rows.some((r) => r.display?.[c] != null && r.display[c] !== ""));
   return (
     <>
-      <RecordHead title={t("record.import")} sub={t("imp.sub")} />
+      <RecordHead title={t("record.import")} right={<Link to="/record/whatsapp" className="btn">{t("record.whatsapp")}</Link>} />
       <div className="card form" style={{ maxWidth: 960 }}>
         <FieldGroup label={t("imp.what")}>
           <Seg label={t("imp.what")} value={kind} onChange={(k) => reset(k)}

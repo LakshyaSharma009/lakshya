@@ -39,6 +39,16 @@ CONDITION_WORDS = {
 }
 CROP_KN = {"tomato": "ಟೊಮೆಟೊ", "onion": "ಈರುಳ್ಳಿ", "chilli": "ಮೆಣಸಿನಕಾಯಿ"}
 CROP_EN = {"tomato": "tomato", "onion": "onion", "chilli": "green chilli"}
+
+
+def _crop_kn(key: str) -> str:
+    from .config import CROPS
+    return CROP_KN.get(key) or (CROPS[key].name_kn if key in CROPS else key)
+
+
+def _crop_en(key: str) -> str:
+    from .config import CROPS
+    return CROP_EN.get(key) or (CROPS[key].name.lower() if key in CROPS else key)
 ACRE_WORDS = r"(?:acres?|ac|ekare|ಎಕರೆ)"
 GUNTA_WORDS = r"(?:guntas?|gunthas?|gunte|ಗುಂಟೆ|ಗುಂಟ)"
 GUNTAS_PER_ACRE = 40
@@ -93,6 +103,13 @@ def parse(text: str, today: date) -> Parsed:
     for crop, words in CROP_WORDS.items():
         if _has(t, words):
             p.crop = crop
+    if p.crop is None:  # any other crop in the FPO's list, by name, Kannada name or another name
+        from .crops import match
+        for word in t.split():
+            hit = [m for m in match(word) if m["rank"] <= 1 and len(word) >= 3]
+            if hit:
+                p.crop = hit[0]["key"]
+                break
     m = re.search(r"(\d{1,2})[/\-](\d{1,2})(?:[/\-](\d{2,4}))?", t)
     if m:
         d, mo = int(m.group(1)), int(m.group(2))
@@ -156,8 +173,8 @@ def reply(p: Parsed, name: str, fpo_price: float | None = None, expected_deliver
         return f"Sorry, I could not read the {', '.join(p.problems)}. Example: SOW TOMATO 1 acre 20 gunta"
     if p.intent == "sow":
         if kn:
-            return f"ಧನ್ಯವಾದಗಳು {name}! ನಿಮ್ಮ ಬಿತ್ತನೆ ದಾಖಲಾಗಿದೆ: {CROP_KN[p.crop]}, {fmt_area(p.area, True)}."
-        return f"Thank you {name}! Sowing recorded: {CROP_EN[p.crop]}, {fmt_area(p.area)}."
+            return f"ಧನ್ಯವಾದಗಳು {name}! ನಿಮ್ಮ ಬಿತ್ತನೆ ದಾಖಲಾಗಿದೆ: {_crop_kn(p.crop)}, {fmt_area(p.area, True)}."
+        return f"Thank you {name}! Sowing recorded: {_crop_en(p.crop)}, {fmt_area(p.area)}."
     if p.intent == "condition":
         cond = p.condition or "noted"
         if kn:

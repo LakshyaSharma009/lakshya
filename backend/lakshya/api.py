@@ -11,7 +11,7 @@ import hmac
 import os
 from datetime import date
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import config
 from .config import FRONTEND_DIST, ContractTerms
@@ -112,7 +112,8 @@ async def validation_handler(request: Request, exc: RequestValidationError):
 
 # ---------------------------------------------------------------- request bodies
 GradeRule = Literal["A", "AB"]
-Crop = Literal["tomato", "onion", "chilli"]
+# Any crop key in the FPO's crop list; the service says "Unknown crop" for one that is not there.
+Crop = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,20}$")]
 Stage = Literal["sowing", "mid", "preharvest"]
 
 
@@ -210,6 +211,7 @@ class PlantingIn(BaseModel):
     area_acres: float = Field(ge=0.05, le=50)
     sowing_date: date | None = None
     variety: Literal["hybrid", "local"] | None = "hybrid"
+    variety_note: str | None = Field(None, max_length=40)
     irrigation: Literal["drip", "borewell", "rainfed"] | None = None
     lat: float | None = Field(None, ge=-90, le=90)
     lon: float | None = Field(None, ge=-180, le=180)
@@ -225,6 +227,7 @@ class PlantingPatch(BaseModel):
     area_acres: float | None = Field(None, ge=0.05, le=50)
     sowing_date: date | None = None
     variety: Literal["hybrid", "local"] | None = None
+    variety_note: str | None = Field(None, max_length=40)
     irrigation: Literal["drip", "borewell", "rainfed"] | None = None
     lat: float | None = None
     lon: float | None = None
@@ -248,8 +251,18 @@ class DeliveryIn(BaseModel):
     kg_b: float = Field(0, ge=0, le=100_000)
     kg_c: float = Field(0, ge=0, le=100_000)
     payment_date: dt.date | None = None
+    payment_amount: float | None = Field(None, ge=0, le=10_000_000)
+    payment_method: Literal["cash", "upi", "bank"] | None = None
+    payment_ref: str | None = Field(None, max_length=60)
     collection_point: str | None = Field(None, max_length=80)
     request_id: str | None = Field(None, max_length=64)
+
+
+class PaymentIn(BaseModel):
+    payment_date: dt.date | None = None
+    payment_amount: float | None = Field(None, ge=0, le=10_000_000)
+    payment_method: Literal["cash", "upi", "bank"] | None = None
+    payment_ref: str | None = Field(None, max_length=60)
 
 
 class ImportIn(BaseModel):
@@ -412,8 +425,10 @@ def villages():
 
 @app.get("/api/members")
 def members(q: str | None = Query(None, max_length=80), limit: int = Query(40, ge=1, le=500),
-            offset: int = Query(0, ge=0)):
-    return svc().members(q, limit, offset)
+            offset: int = Query(0, ge=0), village: int | None = None,
+            crop: str | None = Query(None, max_length=20),
+            sort: str = Query("name", pattern="^(name|village|joined|area)$")):
+    return svc().members(q, limit, offset, village=village, crop=crop, sort=sort)
 
 
 @app.get("/api/members/{member_id}")
@@ -429,6 +444,80 @@ def add_member(body: MemberIn):
 @app.put("/api/members/{member_id}")
 def update_member(member_id: int, body: MemberPatch):
     return guard(svc().update_member, member_id, body.model_dump(exclude_unset=True))
+
+
+class CropIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=40)
+    name_kn: str | None = Field(None, max_length=60)
+    key: str | None = Field(None, max_length=20)
+    aliases: list[Annotated[str, StringConstraints(max_length=40)]] = Field(default_factory=list, max_length=20)
+    yield_t_per_acre: float = Field(..., gt=0, le=100)
+    sow_start: date
+    sow_days: int = Field(30, ge=1, le=120)
+    duration_days: int = Field(..., ge=20, le=400)
+    harvest_weeks: int = Field(3, ge=1, le=26)
+    mandi_price: float = Field(..., gt=0, le=1000)
+    fpo_price: float = Field(..., gt=0, le=1000)
+    confirm_new: bool = False
+
+
+class CropPatch(BaseModel):
+    aliases: list[Annotated[str, StringConstraints(max_length=40)]] | None = Field(None, max_length=20)
+    name_kn: str | None = Field(None, max_length=60)
+
+
+class PendingPlantingIn(PlantingIn):
+    crop: Crop | None = None  # not in the list yet: that is why the report waits
+
+
+class CropRequestIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=60)
+    planting: PendingPlantingIn
+
+
+class ResolveIn(BaseModel):
+    ids: list[int] = Field(..., min_length=1, max_length=500)
+    crop: Crop
+    note: str | None = Field(None, max_length=40)
+
+
+class RejectIn(BaseModel):
+    ids: list[int] = Field(..., min_length=1, max_length=500)
+
+
+@app.get("/api/crop-list")
+def crop_list():
+    return svc().crop_list()
+
+
+@app.get("/api/crop-search")
+def crop_search(q: str = Query(..., min_length=1, max_length=60)):
+    return svc().crop_search(q)
+
+
+@app.post("/api/crop-list")
+def add_crop(body: CropIn):
+    return guard(svc().add_crop, body.model_dump())
+
+
+@app.put("/api/crop-list/{key}")
+def update_crop(key: str, body: CropPatch):
+    return guard(svc().update_crop, key, body.model_dump(exclude_unset=True))
+
+
+@app.post("/api/crop-requests")
+def add_crop_request(body: CropRequestIn):
+    return guard(svc().add_crop_request, {"name": body.name, "planting": body.planting.model_dump(mode="json")})
+
+
+@app.post("/api/crop-requests/resolve")
+def resolve_crop_request(body: ResolveIn):
+    return guard(svc().resolve_crop_request, body.ids, body.crop, body.note)
+
+
+@app.post("/api/crop-requests/reject")
+def reject_crop_request(body: RejectIn):
+    return guard(svc().reject_crop_request, body.ids)
 
 
 @app.post("/api/plantings")
@@ -466,6 +555,11 @@ def ndvi(planting_id: int | None = None, cluster_id: int | None = None, crop: Cr
 @app.post("/api/deliveries")
 def add_delivery(body: DeliveryIn):
     return guard(svc().add_delivery, body.model_dump())
+
+
+@app.put("/api/deliveries/{did}/payment")
+def delivery_payment(did: int, body: PaymentIn):
+    return guard(svc().set_delivery_payment, did, body.model_dump())
 
 
 @app.delete("/api/deliveries/{did}")

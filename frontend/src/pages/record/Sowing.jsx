@@ -1,8 +1,8 @@
 // Sowing report: member, crop, area (acres and guntas), date, variety, irrigation, location, optional Soil Health Card.
 import { useRef, useState } from "react";
 import { MapPin } from "lucide-react";
-import { cropName, useApp } from "../../App.jsx";
-import { MemberSearch } from "../../components.jsx";
+import { useApp } from "../../App.jsx";
+import { CropField, MemberSearch } from "../../components.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, clearPostCache, invalidate, t1 } from "../../lib.js";
 import { Button, Details, Field, FieldGroup, NumInput, Seg, errorText, num, useToast, showFirstError } from "../../ui.jsx";
@@ -18,18 +18,18 @@ export function kmBetween(a, b) {
 }
 
 const blank = (meta) => ({
-  member: null, crop: meta.crops[0].key, acres: "", guntas: "", date: "", variety: "hybrid", irrigation: null,
+  member: null, crop: { crop: null }, acres: "", guntas: "", date: "", variety: "hybrid", irrigation: null,
   loc: "village", gps: null, lat: "", lon: "", n: "", p: "", k: "", ph: "", oc: "",
 });
 
 export function changedData() {
   clearPostCache();
-  invalidate("/home", "/crops", "/forecast", "/alerts", "/members", "/visits", "/ledger", "/contracts", "/meta", "/ndvi");
+  invalidate("/home", "/crops", "/crop-list", "/forecast", "/alerts", "/members", "/visits", "/ledger", "/contracts", "/meta", "/ndvi");
 }
 
 export default function Sowing() {
   const { meta } = useApp();
-  const { t, lang } = useT();
+  const { t } = useT();
   const toast = useToast();
   const [f, setF] = useState(() => blank(meta));
   const [errors, setErrors] = useState({});
@@ -44,7 +44,8 @@ export default function Sowing() {
   const km = point && village ? kmBetween(point, village) : null;
 
   const pickMember = (m) => {
-    setF((x) => ({ ...x, member: m, irrigation: m?.irrigation || x.irrigation }));
+    setF((x) => ({ ...x, member: m, irrigation: m?.irrigation || x.irrigation,
+      crop: x.crop.crop || x.crop.request ? x.crop : { crop: m?.past_crops?.[0] || null } }));
     setErrors({});
   };
 
@@ -61,6 +62,7 @@ export default function Sowing() {
   const validate = () => {
     const e = {};
     if (!f.member) e.member = t("del.err.member");
+    if (!f.crop.crop && !f.crop.request) e.crop = t("sow.err.crop");
     const g = num(f.guntas);
     if ((f.acres !== "" && Number.isNaN(num(f.acres))) || (f.guntas !== "" && (Number.isNaN(g) || g >= 40))) e.area = t("sow.err.areaNumber");
     else if (!(area >= 0.05 && area <= 50)) e.area = t("sow.err.area");
@@ -83,7 +85,7 @@ export default function Sowing() {
     if (!validate()) return;
     const entry = f;
     const body = {
-      member_id: f.member.member_id, crop: f.crop, area_acres: Math.round(area * 10000) / 10000,
+      member_id: f.member.member_id, crop: f.crop.crop, variety_note: f.crop.note || null, area_acres: Math.round(area * 10000) / 10000,
       sowing_date: f.date || null, variety: f.variety, irrigation: f.irrigation || null,
       lat: point?.lat ?? null, lon: point?.lon ?? null,
       location_source: f.loc === "village" ? "village_centroid" : "gps_form",
@@ -93,6 +95,17 @@ export default function Sowing() {
     setErrors({});
     setGpsState(null);
     setTimeout(() => searchRef.current?.focus(), 0);
+    if (entry.crop.request) {
+      try {
+        await api("/crop-requests", { method: "POST", body: { name: entry.crop.request, planting: { ...body, crop: null } } });
+        invalidate("/crop-list");
+        toast(t("sow.requested", { name: entry.member.name, crop: entry.crop.request }));
+      } catch (err) {
+        setF(entry);
+        toast(t("del.failed", { msg: errorText(t, err) }), { kind: "error", ms: 9000 });
+      }
+      return;
+    }
     const saved = api("/plantings", { method: "POST", body });
     const who = entry.member.name;
     const savedToast = toast(t("sow.saved", { name: who }), {
@@ -122,21 +135,18 @@ export default function Sowing() {
 
   return (
     <>
-      <RecordHead title={t("record.sowing")} sub={t("sow.sub")} />
+      <RecordHead title={t("record.sowing")} />
       <form className="card form" onSubmit={submit} noValidate aria-label={t("record.sowing")} style={{ maxWidth: 760 }}>
         <MemberSearch value={f.member} onChange={pickMember} inputRef={searchRef} autoFocus error={errors.member} />
-        <FieldGroup label={t("common.crop")}>
-          <Seg label={t("common.crop")} value={f.crop} onChange={set("crop")}
-            options={meta.crops.map((c) => ({ value: c.key, label: cropName(meta, c.key, lang) }))} />
-        </FieldGroup>
-        <FieldGroup label={t("sow.area")} help={area > 0 ? t("sow.areaIs", { acres: t1(area) }) : t("sow.areaHelp")} error={errors.area}>
+        <CropField value={f.crop} onChange={set("crop")} suggest={f.member?.past_crops || []} error={errors.crop} />
+        <FieldGroup label={t("sow.area")} error={errors.area}>
           <div className="fields-2">
             <Field label={t("sow.acres")}><NumInput value={f.acres} onChange={set("acres")} affix={t("sow.acresUnit")} /></Field>
             <Field label={t("sow.guntas")}><NumInput value={f.guntas} onChange={set("guntas")} affix={t("sow.guntasUnit")} /></Field>
           </div>
         </FieldGroup>
         <div className="fields-2">
-          <Field label={t("sow.date")} help={t("sow.dateHelp")} error={errors.date}>
+          <Field label={t("sow.dateOptional")} error={errors.date}>
             <input className="input" type="date" value={f.date} max={meta.today} onChange={(e) => set("date")(e.target.value)} />
           </Field>
           <FieldGroup label={t("sow.variety")}>
@@ -151,8 +161,8 @@ export default function Sowing() {
 
         <FieldGroup label={t("sow.location")} error={errors.loc}>
           <Seg label={t("sow.location")} value={f.loc} onChange={set("loc")}
-            options={[{ value: "village", label: t("sow.locVillage") }, { value: "gps", label: t("sow.locGps") }, { value: "coords", label: t("sow.locCoords") }]} />
-          {f.loc === "village" && <div className="help">{village ? t("sow.villageIs", { v: village.name }) : t("sow.villageAfter")}</div>}
+            options={[{ value: "village", label: village ? t("sow.locVillageOf", { v: village.name }) : t("sow.locVillage") },
+              { value: "gps", label: t("sow.locGps") }, { value: "coords", label: t("sow.locCoords") }]} />
           {f.loc === "gps" && (
             <div className="stack-sm">
               <div><Button onClick={useGps} pending={gpsState?.pending}><MapPin size={18} aria-hidden="true" />{t("sow.useGps")}</Button></div>

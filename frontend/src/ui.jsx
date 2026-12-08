@@ -360,14 +360,21 @@ export function ChartTip({ active, payload, label, rows, title }) {
 }
 
 // ---------------------------------------------------------------- brand mark (amber ring: the Safe number)
-export function Logo({ size = 34 }) {
+/** A quick-read tile: a short label, one big value, an optional one-line note. tone: safe | good | risk. */
+export function Stat({ label, value, note, tone = "", big = false, children }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <circle cx="32" cy="32" r="22" fill="none" stroke="#f2b85a" strokeWidth="5" />
-      <circle cx="32" cy="32" r="11" fill="none" stroke="#ffffff" strokeWidth="5" />
-      <circle cx="32" cy="32" r="4" fill="#f2b85a" />
-    </svg>
+    <div className={`stat ${tone} ${big ? "big" : ""}`}>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value tnum">{value}</div>
+      {note && <div className="stat-note">{note}</div>}
+      {children}
+    </div>
   );
+}
+
+/** The Lakshya wordmark: the name in the display face over a short amber bar. */
+export function Wordmark({ dark = false, size = 26 }) {
+  return <span className={`wordmark ${dark ? "on-dark" : ""}`} style={{ fontSize: size }}>Lakshya</span>;
 }
 
 /** Catches a page that fails to draw, so staff see a message and a retry button instead of a blank screen. */

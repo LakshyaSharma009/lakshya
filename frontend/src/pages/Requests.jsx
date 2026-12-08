@@ -5,7 +5,18 @@ import { Link, cropName, useApp } from "../App.jsx";
 import { CropTabs } from "../components.jsx";
 import { useT } from "../i18n.jsx";
 import { api, clearPostCache, fmtDate, invalidate, mutateCache, of10, pct, qs, t0, t1, useQuery } from "../lib.js";
-import { Button, Dialog, Empty, IconButton, Loadable, SkeletonBlock, errorText, useToast } from "../ui.jsx";
+import { Button, Dialog, Empty, Field, IconButton, Loadable, SkeletonBlock, Stat, errorText, useToast } from "../ui.jsx";
+
+const statusOf = (c) => (c.kind === "optional" ? "optional" : c.status);
+const SORTS = {
+  window: (a, b) => (a.window_start || "0000").localeCompare(b.window_start || "0000") || (a.window_end || "9999").localeCompare(b.window_end || "9999"),
+  tonnes: (a, b) => b.volume_t - a.volume_t,
+  buyer: (a, b) => a.buyer.localeCompare(b.buyer),
+  price: (a, b) => b.price_per_kg - a.price_per_kg,
+};
+function sortContracts(xs, sort, status) {
+  return xs.filter((c) => !status || statusOf(c) === status).sort(SORTS[sort] || SORTS.window);
+}
 
 export default function Requests() {
   const { meta, crop } = useApp();
@@ -17,6 +28,8 @@ export default function Requests() {
   const [confirm, setConfirm] = useState(null); // { kind: "sign" | "delete", c }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
+  const [sort, setSort] = useState("window");
+  const [status, setStatus] = useState("");
   const name = cropName(meta, crop, lang);
 
   const refresh = () => { clearPostCache(); invalidate("/contracts", "/ledger", "/home", "/alerts", "/crops"); };
@@ -58,16 +71,29 @@ export default function Requests() {
       <div className="page-head">
         <div>
           <h1 className="page-title">{t("req.title")}</h1>
-          <p className="page-sub">{t("req.sub")}</p>
         </div>
         <Link to={`/requests/new${qs({ crop })}`} className="btn primary"><Plus size={18} aria-hidden="true" />{t("req.new")}</Link>
       </div>
       <CropTabs />
       {led.data && led.data.contracts.length > 0 && (
-        <p style={{ fontSize: 17 }}>
-          {t("req.allMet", { crop: name.toLowerCase(), p: pct(led.data.p_all_met), t: t0(led.data.total_committed_t) })}
-        </p>
+        <div className="stat-row">
+          <Stat label={t("req.statCommitted")} value={`${t0(led.data.total_committed_t)} t`} />
+          <Stat label={t("req.statAllMet")} value={pct(led.data.p_all_met)} tone={led.data.p_all_met < 0.7 ? "risk" : "good"} />
+        </div>
       )}
+      <div className="filters">
+        <Field label={t("req.status")}>
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">{t("filter.all")}</option>
+            {["signed", "proposed", "optional"].map((k) => <option key={k} value={k}>{t(`status.${k}`)}</option>)}
+          </select>
+        </Field>
+        <Field label={t("filter.sort")}>
+          <select className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {["window", "tonnes", "buyer", "price"].map((k) => <option key={k} value={k}>{t(`req.sort.${k}`)}</option>)}
+          </select>
+        </Field>
+      </div>
       <Loadable q={q} skeleton={<SkeletonBlock lines={5} h={28} />}
         empty={(d) => d.contracts.length === 0 && (
           <Empty title={t("req.empty", { crop: name.toLowerCase() })}
@@ -92,7 +118,7 @@ export default function Requests() {
                   </tr>
                 </thead>
                 <tbody>
-                  {d.contracts.map((c) => (
+                  {sortContracts(d.contracts, sort, status).map((c) => (
                     <tr key={c.id}>
                       <td className="stack-head">
                         <b>{c.buyer}</b>
@@ -125,7 +151,6 @@ export default function Requests() {
           </div>
         )}
       </Loadable>
-      <p className="small muted">{t("req.boardNote")}</p>
 
       <Dialog open={!!confirm} onClose={() => !pending && setConfirm(null)}
         title={confirm?.kind === "sign" ? t("req.signTitle") : t("req.deleteTitle")}

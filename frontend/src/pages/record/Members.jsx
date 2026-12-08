@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { cropName, useApp } from "../../App.jsx";
+import { CropPicker } from "../../components.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, qs, t1, useDebounced, useQuery } from "../../lib.js";
 import { Button, Details, Empty, Field, FieldGroup, Loadable, NumInput, Seg, Sheet, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
@@ -12,20 +13,46 @@ export default function Members() {
   const { meta } = useApp();
   const { t, lang } = useT();
   const [text, setText] = useState("");
+  const [village, setVillage] = useState("");
+  const [crop, setCrop] = useState("");
+  const [sort, setSort] = useState("name");
   const [limit, setLimit] = useState(30);
   const q = useDebounced(text.trim(), 250);
-  useEffect(() => setLimit(30), [q]);
-  const res = useQuery(`/members${qs({ q, limit })}`);
+  useEffect(() => setLimit(30), [q, village, crop, sort]);
+  const res = useQuery(`/members${qs({ q, limit, village: village || undefined, crop: crop || undefined, sort })}`);
   const [edit, setEdit] = useState(null); // null | "new" | member
+  const filtered = !!(q || village || crop);
   return (
     <>
-      <RecordHead title={t("record.members")} sub={t("mem.sub")}
+      <RecordHead title={t("record.members")}
         right={<Button variant="primary" onClick={() => setEdit("new")}><Plus size={18} aria-hidden="true" />{t("mem.add")}</Button>} />
-      <Field label={t("mem.search")} help={t("mem.searchHelp")}>
-        <input className="input" type="search" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
-      </Field>
+      <div className="filters" role="search">
+        <Field label={t("mem.search")}>
+          <input className="input" type="search" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
+            placeholder={t("mem.searchHelp")} />
+        </Field>
+        <Field label={t("mem.village")}>
+          <select className="input" value={village} onChange={(e) => setVillage(e.target.value)}>
+            <option value="">{t("filter.all")}</option>
+            {meta.villages.map((v) => <option key={v.cluster_id} value={v.cluster_id}>{v.name}</option>)}
+          </select>
+        </Field>
+        <div className="field">
+          <label htmlFor="mem-crop">{t("common.crop")}</label>
+          <CropPicker compact id="mem-crop" value={crop} onChange={setCrop}
+            extra={[{ value: "", label: t("cp.allCrops") }, { value: "none", label: t("mem.noPlots") }]} />
+        </div>
+        <Field label={t("filter.sort")}>
+          <select className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {["name", "village", "area", "joined"].map((k) => <option key={k} value={k}>{t(`mem.sort.${k}`)}</option>)}
+          </select>
+        </Field>
+        {filtered && (
+          <Button variant="ghost" onClick={() => { setText(""); setVillage(""); setCrop(""); }}>{t("filter.clear")}</Button>
+        )}
+      </div>
       <Loadable q={res} skeleton={<SkeletonBlock lines={8} h={26} />}
-        empty={(d) => d.total === 0 && <Empty title={q ? t("member.none", { q }) : t("mem.empty")} />}>
+        empty={(d) => d.total === 0 && <Empty title={filtered ? t("mem.noMatch") : t("mem.empty")} />}>
         {(d) => (
           <section className="card flush" aria-label={t("record.members")}>
             <p className="small muted" style={{ padding: "12px 16px 0" }} aria-live="polite">{t("mem.count", { shown: d.members.length, total: d.total })}</p>

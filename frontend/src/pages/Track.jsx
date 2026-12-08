@@ -34,7 +34,6 @@ export default function Track() {
       <div className="page-head">
         <div>
           <h1 className="page-title">{t("track.title")}</h1>
-          <p className="page-sub">{t("track.sub")}</p>
         </div>
       </div>
       <section className="hero on-dark" aria-labelledby="tr-h">
@@ -52,7 +51,6 @@ export default function Track() {
       <Replay />
       <section className="card stack-sm" aria-labelledby="why-h">
         <h2 className="card-title" id="why-h">{t("track.whyTitle")}</h2>
-        <p>{t("track.why1")}</p><p>{t("track.why2")}</p><p>{t("track.why3")}</p>
         <WhyNumbers stage={stage} />
       </section>
       <Details title={t("track.analysts")}><Analysts /></Details>
@@ -83,7 +81,6 @@ function Replay() {
     <section className="card stack" aria-labelledby="rp-h">
       <div>
         <h2 className="card-title" id="rp-h">{t("replay.title")}</h2>
-        <p className="card-sub">{t("replay.sub")}</p>
       </div>
       <CropTabs />
       <Loadable q={years} skeleton={<SkeletonBlock lines={2} h={40} />}
