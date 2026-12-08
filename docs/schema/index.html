@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lakshya database guide</title>
+  <style>
+    :root { color-scheme: light; --paper: #f4f4ec; --ink: #182c25; --muted: #4e625a; --line: #d4ddd3; --surface: #fffef9; --green: #226449; --soft: #e3efe5; --mono: ui-monospace, Consolas, monospace; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+    a { color: inherit; }
+    a:focus-visible, button:focus-visible { outline: 3px solid #997019; outline-offset: 3px; }
+    code { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
+    .wrap { width: min(1280px, calc(100% - 56px)); margin-inline: auto; }
+    header { background: #17392e; color: #fffef9; }
+    nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 22px; padding-block: 16px; border-bottom: 1px solid #ffffff32; font-size: .88rem; }
+    nav strong { margin-right: auto; }
+    nav a { text-underline-offset: 4px; }
+    .hero { padding-block: 42px 47px; }
+    h1, h2 { margin: 0; line-height: 1.1; font-family: Georgia, serif; font-weight: 500; }
+    h1 { font-size: clamp(2.5rem, 6vw, 4.75rem); letter-spacing: -.045em; }
+    h2 { font-size: clamp(1.85rem, 3vw, 2.65rem); letter-spacing: -.025em; }
+    h3 { margin: 0; font-size: 1rem; line-height: 1.3; }
+    p { margin: 0; }
+    .hero p { max-width: 62ch; margin-top: 12px; color: #deebe1; }
+    main { padding-block: 36px 58px; }
+    section + section { margin-top: 48px; }
+    .intro { color: var(--muted); margin-block: 9px 17px; max-width: 77ch; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 320px); gap: 16px; align-items: start; }
+    .diagram, .inspector { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .diagram { padding: 17px; }
+    .diagram h3 { margin-bottom: 9px; }
+    .keyline { display: inline-block; vertical-align: middle; width: 22px; margin-right: 7px; border-top: 2px solid var(--green); }
+    .caption { font-size: .86rem; color: var(--muted); }
+    .graph-scroll { overflow-x: auto; margin-block: 18px 20px; padding: 4px; }
+    .graph { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 28px; row-gap: 48px; min-width: 530px; }
+    .scroll-hint { display: none; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .node { width: 100%; position: relative; display: flex; justify-content: center; flex-direction: column; align-items: flex-start; min-height: 59px; padding: 8px 9px; border: 1px solid #b6c9bd; border-radius: 8px; background: var(--surface); color: var(--ink); cursor: pointer; text-align: left; }
+    .node strong { font: 700 .81rem/1.35 var(--mono); overflow-wrap: anywhere; }
+    .node small { color: var(--muted); font: .75rem/1.35 system-ui, sans-serif; margin-top: 3px; }
+    .node:hover { border-color: var(--green); }
+    .node[aria-pressed="true"] { border-color: var(--green); background: var(--soft); box-shadow: inset 0 0 0 1px var(--green); }
+    .catalog { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    .catalog .node { border-color: var(--line); }
+    .catalog .node[aria-pressed="true"], .catalog .node:hover { border-color: var(--green); }
+    .inspector { padding: 18px; position: sticky; top: 12px; min-width: 0; }
+    .inspector h3 { font: 700 1.14rem/1.3 var(--mono); overflow-wrap: anywhere; }
+    .inspector h4 { font-size: .88rem; margin: 15px 0 4px; }
+    .inspector p, .inspector li { font-size: .86rem; }
+    .inspector p { margin-top: 6px; }
+    .inspector ul { padding-left: 19px; margin: 0; }
+    .inspector li + li { margin-top: 4px; }
+    details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+    summary { cursor: pointer; font-size: .88rem; font-weight: 650; }
+    .columns { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: .76rem; }
+    .columns th, .columns td { text-align: left; padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .columns th + th, .columns td + td { padding-left: 6px; }
+    .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; counter-reset: step; }
+    .steps li { border-top: 2px solid var(--green); background: var(--surface); padding: 15px; border-radius: 0 0 10px 10px; counter-increment: step; }
+    .steps h3::before { content: counter(step) ". "; color: var(--green); }
+    .steps p { margin-top: 6px; font-size: .89rem; }
+    .example { margin-top: 17px; padding: 16px 18px; background: var(--soft); border-radius: 10px; }
+    .example p { margin-top: 5px; }
+    .empty { margin-top: 12px; }
+    footer { border-top: 1px solid var(--line); padding-block: 18px; color: var(--muted); font-size: .85rem; }
+    footer a { text-underline-offset: 3px; }
+    @media (max-width: 1070px) { .workspace { grid-template-columns: minmax(0, 1fr); } .inspector { position: static; } }
+    @media (max-width: 680px) { .wrap { width: calc(100% - 24px); } .hero { padding-block: 32px; } .diagram { padding: 13px; } .node { padding: 6px; } .node strong { font-size: .74rem; } .catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); } .steps { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 590px) { .scroll-hint { display: inline; } }
+    @media (max-width: 440px) { .steps { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav aria-label="Page sections"><strong>Lakshya</strong><a href="#diagram">ER diagram</a><a href="#workflow">Data flow</a><a href="#empty">Empty database</a></nav>
+      <div class="hero">
+        <h1>How Lakshya stores data</h1>
+        <p>Follow a planting from the village and member registers to the forecast. Select any table to see what one row represents, which fields identify it, and how the app uses it.</p>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="diagram" aria-labelledby="diagram-title">
+      <h2 id="diagram-title">Entity–relationship diagram</h2>
+      <p class="intro">A primary key identifies one row. A foreign key points to a row in another table. When a key has multiple fields, their combination identifies the row.</p>
+      <div class="workspace">
+        <div class="diagram">
+          <h3>Village and member records</h3>
+          <p class="caption"><span class="keyline" aria-hidden="true"></span>Declared foreign key. Select a table for its relationship rules. <span class="scroll-hint">Scroll sideways to see the full diagram.</span></p>
+          <div class="graph-scroll" role="region" aria-label="Village and member relationships" tabindex="0">
+            <div class="graph" id="graph"><canvas id="links" aria-hidden="true"></canvas></div>
+          </div>
+          <h3>Seasons, observations, and results</h3>
+          <div class="catalog" id="catalog"></div>
+        </div>
+        <aside class="inspector" aria-label="Selected table details">
+          <div id="selection" aria-live="polite" aria-atomic="true">
+            <h3 id="table-name"></h3><p id="table-purpose"></p>
+          </div>
+          <h4>Primary key</h4><p id="primary-key"></p>
+          <h4>Relationships and rules</h4><ul id="table-rules"></ul>
+          <details id="column-details">
+            <summary id="column-count">Columns</summary>
+            <table class="columns" aria-label="Selected table columns">
+              <thead><tr><th scope="col">Column</th><th scope="col">SQL type</th><th scope="col">Key</th></tr></thead>
+              <tbody id="column-list"></tbody>
+            </table>
+          </details>
+        </aside>
+      </div>
+      <noscript><p>Enable JavaScript to explore the diagram and inspect its tables.</p></noscript>
+    </section>
+
+    <section id="workflow" aria-labelledby="workflow-title">
+      <h2 id="workflow-title">From sowing to a supply promise</h2>
+      <p class="intro">The app forecasts supply for the farmer producer organisation (FPO) using what was known at each point in the crop season.</p>
+      <ol class="steps">
+        <li><h3>Record the plot</h3><p>A village in <code>clusters</code> anchors a <code>members</code> record. Each <code>plantings</code> row tells the app who sowed a crop, when, and over what area.</p></li>
+        <li><h3>Add observations</h3><p>The model starts with sowing details and earlier seasons. At mid-season, it can use rainfall and crop greenness. Before harvest, it can also use field-visit condition and grade estimates.</p></li>
+        <li><h3>Estimate supply</h3><p>The backend builds one model input row per planting. It uses the season’s FPO price, past harvest outcomes, and market prices to simulate yield, grade, delivery, and timing. Buyer requests can specify a grade and delivery window.</p></li>
+        <li><h3>Store and compare</h3><p><code>forecast_snapshots</code> captures what the forecast said on a date. <code>backtest</code> compares past-season predictions with what actually happened and powers the Track Record page.</p></li>
+      </ol>
+      <div class="example">
+        <h3>Example with made-up IDs</h3>
+        <p>Village <code>3</code> is stored once in <code>clusters</code>. Member <code>42</code> points to it through <code>cluster_id</code>. Tomato planting <code>710</code> points to member <code>42</code>. A harvest for that plot uses <code>planting_id = 710</code> as its own primary key, so the plot can have at most one summary. It can still have several separate delivery weighings.</p>
+        <p>When staff close a season, the app can total those weighings by grade, convert kilograms to tonnes, and save the plot’s harvest summary. Closed seasons provide outcomes for later model training.</p>
+      </div>
+    </section>
+
+    <section id="empty" aria-labelledby="empty-title">
+      <h2 id="empty-title">What an empty database means</h2>
+      <p class="intro empty">SQLite keeps the table definitions, keys, and indexes even when there are no records. The forecast still needs a current-season planting. In the current app, opening the Home dashboard with every table empty can return a server error. The trained models live separately in <code>models.joblib</code>. The Track Record can show cached results until the backend restarts.</p>
+    </section>
+  </main>
+  <footer><div class="wrap">Source code · <a href="../../backend/lakshya/db.py">Table definitions</a> · <a href="../../backend/lakshya/features.py">Model inputs</a> · <a href="../../backend/lakshya/service.py">Forecast and records</a></div></footer>
+
+  <script type="application/json" id="schema-data">{
+      "backtest": {"primary": ["id"], "foreign": [], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "stage", "type": "VARCHAR(20)"}, {"name": "q10", "type": "FLOAT"}, {"name": "q30", "type": "FLOAT"}, {"name": "q50", "type": "FLOAT"}, {"name": "q70", "type": "FLOAT"}, {"name": "q90", "type": "FLOAT"}, {"name": "q10_raw", "type": "FLOAT"}, {"name": "q30_raw", "type": "FLOAT"}, {"name": "q10_indep", "type": "FLOAT"}, {"name": "q30_indep", "type": "FLOAT"}, {"name": "widen", "type": "FLOAT"}, {"name": "actual", "type": "FLOAT"}, {"name": "produced_actual", "type": "FLOAT"}, {"name": "produced_q50", "type": "FLOAT"}]},
+      "clusters": {"primary": ["cluster_id"], "foreign": [], "columns": [{"name": "cluster_id", "type": "INTEGER"}, {"name": "name", "type": "VARCHAR(80)"}, {"name": "lat", "type": "FLOAT"}, {"name": "lon", "type": "FLOAT"}]},
+      "contracts": {"primary": ["id"], "foreign": [], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "buyer", "type": "VARCHAR(120)"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "grade_rule", "type": "VARCHAR(4)"}, {"name": "window_start", "type": "DATE"}, {"name": "window_end", "type": "DATE"}, {"name": "volume_t", "type": "FLOAT"}, {"name": "kind", "type": "VARCHAR(10)"}, {"name": "price_per_kg", "type": "FLOAT"}, {"name": "penalty_per_tonne", "type": "FLOAT"}, {"name": "distress_price_per_kg", "type": "FLOAT"}, {"name": "status", "type": "VARCHAR(20)"}, {"name": "request_id", "type": "VARCHAR(64)"}, {"name": "signed_at", "type": "DATETIME"}, {"name": "created_at", "type": "DATETIME"}]},
+      "deliveries": {"primary": ["id"], "foreign": [{"column": "member_id", "table": "members", "target": "member_id"}], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "member_id", "type": "INTEGER"}, {"name": "planting_id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "date", "type": "DATE"}, {"name": "kg_a", "type": "FLOAT"}, {"name": "kg_b", "type": "FLOAT"}, {"name": "kg_c", "type": "FLOAT"}, {"name": "payment_date", "type": "DATE"}, {"name": "collection_point", "type": "VARCHAR(80)"}, {"name": "source", "type": "VARCHAR(10)"}, {"name": "request_id", "type": "VARCHAR(64)"}, {"name": "created_at", "type": "DATETIME"}]},
+      "field_reports": {"primary": ["id"], "foreign": [{"column": "member_id", "table": "members", "target": "member_id"}], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "member_id", "type": "INTEGER"}, {"name": "text", "type": "TEXT"}, {"name": "language", "type": "VARCHAR(5)"}, {"name": "intent", "type": "VARCHAR(20)"}, {"name": "parsed", "type": "TEXT"}, {"name": "lat", "type": "FLOAT"}, {"name": "lon", "type": "FLOAT"}, {"name": "created_at", "type": "DATETIME"}]},
+      "field_visits": {"primary": ["id"], "foreign": [{"column": "member_id", "table": "members", "target": "member_id"}], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "member_id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "condition_score", "type": "FLOAT"}, {"name": "grade_a_estimate", "type": "FLOAT"}, {"name": "planting_id", "type": "INTEGER"}, {"name": "visit_date", "type": "DATE"}, {"name": "notes", "type": "TEXT"}, {"name": "photo", "type": "VARCHAR(200)"}, {"name": "created_at", "type": "DATETIME"}]},
+      "forecast_snapshots": {"primary": ["id"], "foreign": [], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "asof", "type": "DATE"}, {"name": "safe", "type": "FLOAT"}, {"name": "balanced", "type": "FLOAT"}, {"name": "risky", "type": "FLOAT"}, {"name": "inputs", "type": "TEXT"}, {"name": "created_at", "type": "DATETIME"}]},
+      "harvests": {"primary": ["planting_id"], "foreign": [{"column": "planting_id", "table": "plantings", "target": "planting_id"}], "columns": [{"name": "planting_id", "type": "INTEGER"}, {"name": "harvested_t", "type": "FLOAT"}, {"name": "reported_harvest_t", "type": "FLOAT"}, {"name": "harvest_date", "type": "DATE"}, {"name": "delivered", "type": "BOOLEAN"}, {"name": "grade_a_t", "type": "FLOAT"}, {"name": "grade_b_t", "type": "FLOAT"}, {"name": "grade_c_t", "type": "FLOAT"}, {"name": "payment_delay_days", "type": "FLOAT"}]},
+      "mandi_prices": {"primary": ["id"], "foreign": [], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "date", "type": "DATE"}, {"name": "price", "type": "FLOAT"}]},
+      "members": {"primary": ["member_id"], "foreign": [{"column": "cluster_id", "table": "clusters", "target": "cluster_id"}], "columns": [{"name": "member_id", "type": "INTEGER"}, {"name": "name", "type": "VARCHAR(80)"}, {"name": "cluster_id", "type": "INTEGER"}, {"name": "joined_year", "type": "INTEGER"}, {"name": "irrigation", "type": "VARCHAR(20)"}, {"name": "phone", "type": "VARCHAR(20)"}, {"name": "shc_n", "type": "FLOAT"}, {"name": "shc_p", "type": "FLOAT"}, {"name": "shc_k", "type": "FLOAT"}, {"name": "shc_ph", "type": "FLOAT"}, {"name": "shc_oc", "type": "FLOAT"}]},
+      "ndvi_series": {"primary": ["id"], "foreign": [], "columns": [{"name": "id", "type": "INTEGER"}, {"name": "cluster_id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "date", "type": "DATE"}, {"name": "ndvi", "type": "FLOAT"}]},
+      "plantings": {"primary": ["planting_id"], "foreign": [{"column": "member_id", "table": "members", "target": "member_id"}], "columns": [{"name": "planting_id", "type": "INTEGER"}, {"name": "member_id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "area_acres", "type": "FLOAT"}, {"name": "sowing_date", "type": "DATE"}, {"name": "variety", "type": "VARCHAR(20)"}, {"name": "irrigation", "type": "VARCHAR(20)"}, {"name": "lat", "type": "FLOAT"}, {"name": "lon", "type": "FLOAT"}, {"name": "location_source", "type": "VARCHAR(20)"}]},
+      "satellite": {"primary": ["cluster_id", "year", "crop"], "foreign": [], "columns": [{"name": "cluster_id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "ndvi_anom_mid", "type": "FLOAT"}]},
+      "seasons": {"primary": ["year", "crop"], "foreign": [], "columns": [{"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "fpo_price", "type": "FLOAT"}, {"name": "is_current", "type": "BOOLEAN"}, {"name": "stage", "type": "VARCHAR(20)"}]},
+      "settings": {"primary": ["key"], "foreign": [], "columns": [{"name": "key", "type": "VARCHAR(60)"}, {"name": "value", "type": "TEXT"}]},
+      "weather": {"primary": ["cluster_id", "year", "crop"], "foreign": [], "columns": [{"name": "cluster_id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}, {"name": "crop", "type": "VARCHAR(20)"}, {"name": "rain_anom_mid", "type": "FLOAT"}]}
+  }</script>
+  <script>
+    const schema = JSON.parse(document.getElementById('schema-data').textContent);
+    const groups = {
+      clusters: ['Villages', 'One village cluster, with a name and optional map coordinates.', 'Each member belongs to one village. Weather and satellite observations also use the village ID when the app matches records.'],
+      members: ['Farmer register', 'One farmer, with optional contact details, irrigation and Soil Health Card measurements.', 'A member belongs to one village and can have many plantings, field visits, deliveries and field reports.'],
+      plantings: ['Sown plots', 'One member’s plot for one crop and season, with area, sowing date, irrigation and optional coordinates.', 'The app matches the crop and year to seasons. Plot irrigation takes precedence over the member’s default when recorded.'],
+      harvests: ['Harvest summaries', 'One outcome per planting. Weighed and self-reported harvest amounts have separate fields.', 'The planting ID is both the primary key and foreign key. One planting can have zero or one harvest summary. Grade amounts and harvested volume are in tonnes.'],
+      field_reports: ['Member messages', 'One field message from the simulated WhatsApp workflow, with extracted intent and optional location.', 'The member ID is optional. The app can use parsed sowing details to update a planting or save a new one.'],
+      field_visits: ['Crop inspections', 'One agronomist inspection with crop condition, estimated grade, and optional notes or photo.', 'A visit must belong to a member. It can carry a planting ID. The preharvest model joins visit summaries by member, crop and year.'],
+      deliveries: ['Collection weighings', 'One collection event, with grade A, B and C weights in kilograms and an optional payment date.', 'Each weighing belongs to one member and can carry a planting ID. A unique request ID prevents the same submission from being recorded twice.'],
+      seasons: ['Crop by year', 'One crop in one season, with the FPO purchase price and stage.', 'Year and crop form a composite primary key. The app matches planting rows to this pair.'],
+      weather: ['Rainfall anomaly', 'One rainfall anomaly for a village, crop and season.', 'The model joins on cluster ID, crop and year when building mid-season and preharvest inputs.'],
+      satellite: ['Greenness anomaly', 'One village-level satellite greenness indicator (NDVI) for a crop and season.', 'The model joins on cluster ID, crop and year. A plot-level reading can replace the village value when available.'],
+      ndvi_series: ['Greenness over time', 'One dated NDVI reading for a village and crop, used in the field-visit chart.', 'The chart looks up observations by village, crop and year and displays the readings by date.'],
+      mandi_prices: ['Market prices', 'One local market price reading, in rupees per kilogram, for a crop and date.', 'The app uses dated prices to compare local market prices with the FPO purchase price and model delivery behaviour.'],
+      contracts: ['Buyer commitments', 'One proposed or signed buyer commitment with a crop, grade, time window, volume, price and penalty.', 'The same request can have one firm row and one optional row. SQLite enforces uniqueness for the request ID and kind together.'],
+      settings: ['Configuration', 'One setting stored as a named JSON value, such as the current year or demo date.', 'The setting name is the primary key. The backend reads stored values over its built-in defaults.'],
+      forecast_snapshots: ['Forecast history', 'One saved forecast containing Safe, Balanced and Risky volumes and a summary of its inputs.', 'Crop and forecast date must be unique together. The dashboard can compare the current forecast with an earlier snapshot.'],
+      backtest: ['Past forecast checks', 'One past-season evaluation for a crop and forecast stage, including predicted volumes and actual outcomes.', 'The Track Record reads these evaluations. Lower predicted quantiles help estimate how often a proposed volume would have been met.']
+    };
+    const positions = {
+      clusters: [1, 1], members: [2, 1], plantings: [3, 1], harvests: [4, 1],
+      field_reports: [2, 2], field_visits: [3, 2], deliveries: [4, 2]
+    };
+    const graph = document.getElementById('graph');
+    const catalog = document.getElementById('catalog');
+    const canvas = document.getElementById('links');
+    const buttons = {};
+    let selected = 'plantings';
+
+    function element(tag, value) {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      return node;
+    }
+
+    function showTable(name) {
+      selected = name;
+      const table = schema[name];
+      const [, purpose, rule] = groups[name];
+      for (const [tableName, button] of Object.entries(buttons)) {
+        button.setAttribute('aria-pressed', String(tableName === name));
+      }
+      document.getElementById('table-name').textContent = name;
+      document.getElementById('table-purpose').textContent = purpose;
+      document.getElementById('primary-key').replaceChildren(element('code', table.primary.join(' + ')));
+      const rules = [element('li', rule)];
+      for (const link of table.foreign) {
+        rules.push(element('li', link.column + ' → ' + link.table + '.' + link.target));
+      }
+      document.getElementById('table-rules').replaceChildren(...rules);
+      document.getElementById('column-count').textContent = 'All columns (' + table.columns.length + ')';
+      const rows = table.columns.map(column => {
+        const row = document.createElement('tr');
+        const keys = [];
+        if (table.primary.includes(column.name)) keys.push('PK');
+        if (table.foreign.some(link => link.column === column.name)) keys.push('FK');
+        const nameCell = document.createElement('td');
+        nameCell.append(element('code', column.name));
+        row.append(nameCell, element('td', column.type), element('td', keys.join(', ') || '–'));
+        return row;
+      });
+      document.getElementById('column-list').replaceChildren(...rows);
+      drawLinks();
+    }
+
+    function drawLinks() {
+      const rect = graph.getBoundingClientRect();
+      if (!rect.width || getComputedStyle(canvas).display === 'none') return;
+      const scale = window.devicePixelRatio || 1;
+      canvas.width = Math.round(rect.width * scale);
+      canvas.height = Math.round(rect.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      const box = name => {
+        const bounds = buttons[name].getBoundingClientRect();
+        return { left: bounds.left - rect.left, right: bounds.right - rect.left,
+          top: bounds.top - rect.top, bottom: bounds.bottom - rect.top,
+          x: bounds.left + bounds.width / 2 - rect.left, y: bounds.top + bounds.height / 2 - rect.top };
+      };
+      const edges = Object.entries(schema).flatMap(([child, table]) => table.foreign.map(link => ({
+        parent: link.table, child, connected: selected === link.table || selected === child
+      })));
+      edges.sort((first, second) => Number(first.connected) - Number(second.connected));
+      for (const { parent, child, connected } of edges) {
+        const from = box(parent);
+        const to = box(child);
+        ctx.strokeStyle = connected ? '#226449' : '#a0b3a6';
+        ctx.lineWidth = connected ? 2.5 : 1.5;
+        ctx.beginPath();
+        if (positions[child][1] === positions[parent][1]) {
+          ctx.moveTo(from.right, from.y);
+          ctx.lineTo(to.left, to.y);
+        } else {
+          const bend = (from.bottom + to.top) / 2;
+          ctx.moveTo(from.x, from.bottom);
+          ctx.lineTo(from.x, bend);
+          ctx.lineTo(to.x, bend);
+          ctx.lineTo(to.x, to.top);
+        }
+        ctx.stroke();
+      }
+    }
+
+    for (const [name, [label]] of Object.entries(groups)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'node';
+      button.setAttribute('aria-controls', 'selection');
+      button.append(element('strong', name), element('small', label));
+      button.addEventListener('click', () => {
+        showTable(name);
+        if (window.matchMedia('(max-width: 1070px)').matches) {
+          document.querySelector('.inspector').scrollIntoView({ block: 'nearest' });
+        }
+      });
+      buttons[name] = button;
+      if (positions[name]) {
+        [button.style.gridColumn, button.style.gridRow] = positions[name];
+        graph.append(button);
+      } else {
+        catalog.append(button);
+      }
+    }
+    showTable(selected);
+    new ResizeObserver(drawLinks).observe(graph);
+  </script>
+</body>
+</html>
