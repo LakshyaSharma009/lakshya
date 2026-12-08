@@ -22,11 +22,13 @@ import pandas as pd
 from scipy.stats import binom
 from sqlalchemy import delete, func, select
 
+from . import crops as cropreg
 from . import reports
 from .config import (ARTIFACT_DIR, BUYER_HANDLING_MARKUP, CROPS, CURRENT_YEAR, DEFAULT_DEMO_DATE, DEMO_FPO_NAME,
                      FEW_SEASONS, N_SIMS, STAGE_LABELS, STAGES, ContractTerms)
-from .db import (Base, BacktestRow, Cluster, Contract, Delivery, FieldReport, FieldVisit, ForecastSnapshot, Harvest,
-                 Member, Planting, Season, Setting, get_engine, make_session_factory, read_tables)
+from .db import (Base, BacktestRow, Cluster, Contract, CropRequest, Delivery, FieldReport, FieldVisit, ForecastSnapshot,
+                 Harvest, Member, Planting, Season, Setting, add_missing_columns, get_engine, make_session_factory,
+                 read_tables)
 from .decisions import (ContractSpec, board_options, contract_volume, distribution_summary, ledger,
                         promise_levels, topup_table, weekly_bands)
 from .engine import SimResult
@@ -92,6 +94,7 @@ class Service:
     def __init__(self, engine=None):
         self.engine = engine or get_engine()
         Base.metadata.create_all(self.engine)  # creates tables that an older database does not have yet
+        add_missing_columns(self.engine)
         self.Session = make_session_factory(self.engine)
         self._lock = threading.RLock()
         self.job = {"state": "idle", "progress": 0.0, "label": "", "started": None, "finished": None,
@@ -117,12 +120,15 @@ class Service:
     def reload(self) -> None:
         with self._lock:
             self.settings = self._read_settings()
+            cropreg.apply(self.settings)
+            keys = [*cropreg.BUILTIN, *(c["key"] for c in self.settings.get("custom_crops") or [])]
+            self.crops = {k: CROPS[k] for k in keys}
             self.tables = read_tables(self.engine)
             self.real_prices = load_real_prices()
             self.real_ndvi = load_real_ndvi()
             self.frames: dict[str, pd.DataFrame] = {}
             self.sims: dict[tuple, SimResult] = {}
-            self._dirty_snapshots = set(CROPS)
+            self._dirty_snapshots = set(self.crops)
 
     def _refresh_deliveries(self) -> None:
         """Deliveries do not change model inputs, so only that table is re-read (no re-simulation)."""
@@ -172,7 +178,7 @@ class Service:
         return list(STAGES[: STAGES.index(self.current_stage(crop)) + 1])
 
     def _check(self, crop: str, stage: str | None) -> str:
-        if crop not in CROPS:
+        if crop not in self.crops:
             raise ValueError(f"Unknown crop '{crop}'")
         stage = stage or self.current_stage(crop)
         if stage not in STAGES:
@@ -216,7 +222,7 @@ class Service:
         p = self.tables["plantings"]
         cur = p[p["year"] == self.year]
         crops = []
-        for k, spec in CROPS.items():
+        for k, spec in self.crops.items():
             c = cur[cur["crop"] == k]
             crops.append({
                 "key": k, "name": spec.name, "name_kn": spec.name_kn, "current_stage": self.current_stage(k),
@@ -224,6 +230,7 @@ class Service:
                 "stages": self.available_stages(k), "plots": int(len(c)), "members": int(c["member_id"].nunique()),
                 "area_acres": float(c["area_acres"].sum()), "fpo_price": self.fpo_price(k),
                 "has_history": self._known_crop(k), "base_yield_t_per_acre": spec.base_yield_t_per_acre,
+                "aliases": list(spec.aliases), "custom": spec.custom,
                 "season_start": season_start(self.year, k).isoformat(),
                 "calendar_start": calendar_start(self.year, k).isoformat(),
                 "stage_dates": {s: stage_date(self.year, k, s).isoformat() for s in STAGES},
@@ -254,16 +261,195 @@ class Service:
         return ds
 
     def crop_tabs(self) -> list[dict]:
+        """Every crop with this season's Safe number, what is still free to promise and its most urgent alert,
+        for the crop picker. Crops with no sowing record this season come back with safe = None."""
+        worst: dict[str, dict] = {}
+        try:
+            for a in self.alerts():  # sorted most severe first
+                worst.setdefault(a["crop"], {"kind": a["kind"], "severity": a["severity"]})
+        except NoData:
+            pass
         out = []
-        for k in CROPS:
+        for k in self.crops:
+            row = {"key": k, "safe": None, "plots": 0, "low_confidence": False, "still_safe_t": None,
+                   "signed_t": 0.0, "attention": worst.get(k)}
             try:
                 sim = self.sim(k)
                 lv = promise_levels(contract_volume(sim, ContractSpec("A")))
-                out.append({"key": k, "safe": lv["safe"], "plots": int(len(sim.plots)),
-                            "low_confidence": sim.low_confidence})
+                signed = [c for c in self.contracts(k) if c["kind"] == "firm" and c["status"] == "signed"]
+                led = ledger(sim, signed)
+                row.update(safe=lv["safe"], plots=int(len(sim.plots)), low_confidence=sim.low_confidence,
+                           still_safe_t=float(led["headroom"]["A"]["safe"]),
+                           signed_t=float(sum(c["volume_t"] for c in signed)))
             except NoData:
-                out.append({"key": k, "safe": None, "plots": 0, "low_confidence": False})
+                pass
+            out.append(row)
         return out
+
+    # ------------------------------------------------------------------ crop list
+    def crop_list(self) -> dict:
+        p = self.tables["plantings"]
+        rows = []
+        for k, spec in self.crops.items():
+            mine = p[p["crop"] == k]
+            rows.append({"key": k, "name": spec.name, "name_kn": spec.name_kn, "aliases": list(spec.aliases),
+                         "custom": spec.custom, "plots_this_season": int((mine["year"] == self.year).sum()),
+                         "plots_all": int(len(mine)), "has_history": self._known_crop(k),
+                         "yield_t_per_acre": spec.base_yield_t_per_acre, "duration_days": spec.duration_days,
+                         "fpo_price": self.fpo_price(k)})
+        return {"crops": rows, "requests": self.crop_requests()}
+
+    def crop_search(self, q: str) -> dict:
+        """What a typed crop name could mean: crops in this FPO's list, then entries of the standard list."""
+        mine = []
+        for m in cropreg.match(q, self.crops):
+            spec = self.crops[m["key"]]
+            mine.append({**m, "name": spec.name, "name_kn": spec.name_kn})
+        standard = [x for x in cropreg.standard_match(q) if x["key"] not in self.crops]
+        return {"crops": mine, "standard": standard}
+
+    def _name_clash(self, name: str, aliases: list[str], skip: str | None = None) -> dict | None:
+        """The crop already called `name` (or one of its other names), so the same crop is never added twice."""
+        for text in [name, *aliases]:
+            for m in cropreg.match(text, {k: v for k, v in self.crops.items() if k != skip}):
+                if m["how"] == "exact" or (m["how"] == "close" and not m["leftover"]):
+                    return {"key": m["key"], "name": self.crops[m["key"]].name, "typed": text, "how": m["how"]}
+        return None
+
+    @staticmethod
+    def _clean_aliases(aliases) -> list[str]:
+        out = []
+        for a in aliases or []:
+            a = " ".join(str(a).split())[:40]
+            if a and cropreg.norm(a) not in {cropreg.norm(x) for x in out}:
+                out.append(a)
+        return out[:20]
+
+    def add_crop(self, data: dict) -> dict:
+        name = " ".join((data.get("name") or "").split())[:40]
+        if name.islower():
+            name = name[0].upper() + name[1:]  # "dragon fruit" -> "Dragon fruit"; leaves "Byadgi Chilli" as typed
+        if len(name) < 2:
+            raise ValueError("Give the crop a name.")
+        aliases = self._clean_aliases(data.get("aliases"))
+        clash = self._name_clash(name, aliases)
+        if clash and (clash["how"] == "exact" or not data.get("confirm_new")):
+            raise ValueError(f"'{clash['typed']}' is already in the list as {clash['name']}."
+                             if clash["how"] == "exact" else
+                             f"'{clash['typed']}' looks like {clash['name']}. Merge into {clash['name']}, "
+                             f"or confirm that it is a different crop.")
+        m, d = data["sow_start"].month, data["sow_start"].day
+        c = {"key": cropreg.make_key(data.get("key") if data.get("key") and data["key"] not in self.crops else name),
+             "name": name, "name_kn": " ".join((data.get("name_kn") or "").split())[:60] or name, "aliases": aliases,
+             "yield_t_per_acre": float(data["yield_t_per_acre"]), "sow_start": f"{m:02d}-{d:02d}",
+             "sow_days": int(data["sow_days"]), "duration_days": int(data["duration_days"]),
+             "harvest_weeks": int(data["harvest_weeks"]), "mandi_price": float(data["mandi_price"]),
+             "fpo_price": float(data["fpo_price"])}
+        custom = [*(self.settings.get("custom_crops") or []), c]
+        self._write_settings({"custom_crops": custom})
+        with self.Session() as s:
+            if s.get(Season, (self.year, c["key"])) is None:
+                s.add(Season(year=self.year, crop=c["key"], fpo_price=c["fpo_price"], is_current=True, stage="sowing"))
+            s.commit()
+        self.reload()
+        return {"key": c["key"], "name": name}
+
+    def update_crop(self, key: str, data: dict) -> dict:
+        if key not in self.crops:
+            raise NotFound("That crop is not in the list.")
+        spec = self.crops[key]
+        if data.get("aliases") is not None:
+            aliases = self._clean_aliases(data["aliases"])
+            clash = self._name_clash("", aliases, skip=key) if aliases else None
+            if clash and clash["how"] == "exact":
+                raise ValueError(f"'{clash['typed']}' is already a name of {clash['name']}.")
+            if spec.custom:
+                custom = [{**c, "aliases": aliases} if c["key"] == key else c for c in self.settings["custom_crops"]]
+                extra = {**(self.settings.get("crop_aliases") or {})}
+                extra.pop(key, None)
+                self._write_settings({"custom_crops": custom, "crop_aliases": extra})
+            else:
+                base = set(cropreg.norm(a) for a in cropreg.BUILTIN[key].aliases)
+                extra = {**(self.settings.get("crop_aliases") or {}),
+                         key: [a for a in aliases if cropreg.norm(a) not in base]}
+                self._write_settings({"crop_aliases": extra})
+        if data.get("name_kn") and spec.custom:
+            custom = [{**c, "name_kn": " ".join(data["name_kn"].split())[:60]} if c["key"] == key else c
+                      for c in self.settings["custom_crops"]]
+            self._write_settings({"custom_crops": custom})
+        self.reload()
+        return {"key": key}
+
+    # requests: sowing reports for a crop that is not in the list yet
+    def crop_requests(self) -> list[dict]:
+        with self.Session() as s:
+            rows = s.scalars(select(CropRequest).where(CropRequest.status == "pending")
+                             .order_by(CropRequest.created_at)).all()
+        groups: dict[str, dict] = {}
+        mm = self.tables["members"].set_index("member_id")
+        for r in rows:
+            g = groups.setdefault(cropreg.norm(r.name), {"name": r.name, "ids": [], "members": []})
+            g["ids"].append(r.id)
+            if r.member_id in mm.index:
+                g["members"].append(str(mm.loc[r.member_id, "name"]))
+        out = []
+        for g in groups.values():
+            mine = cropreg.match(g["name"], self.crops, 1)
+            best = None
+            if mine and mine[0]["rank"] <= 3:
+                spec = self.crops[mine[0]["key"]]
+                best = {"key": spec.key, "name": spec.name, "name_kn": spec.name_kn, "note": mine[0]["leftover"]}
+            standard = [x for x in cropreg.standard_match(g["name"], 1) if x["key"] not in self.crops]
+            out.append({**g, "count": len(g["ids"]), "suggest": best, "standard": standard[0] if standard else None})
+        return out
+
+    def add_crop_request(self, data: dict) -> dict:
+        name = " ".join((data.get("name") or "").split())[:60]
+        if len(name) < 2:
+            raise ValueError("Type the crop name.")
+        planting = {k: v for k, v in data["planting"].items() if k != "crop"}
+        member = planting.get("member_id")
+        if member not in set(self.tables["members"]["member_id"]):
+            raise NotFound("Member not found.")
+        with self.Session() as s:
+            r = CropRequest(name=name, member_id=member, status="pending",
+                            payload=json.dumps(planting, default=lambda v: v.isoformat()))
+            s.add(r)
+            s.commit()
+            rid = r.id
+        return {"id": rid, "name": name}
+
+    def resolve_crop_request(self, ids: list[int], crop: str, note: str | None = None) -> dict:
+        """Save the waiting sowing reports under `crop`. Reports that fail a check stay waiting, with the reason."""
+        if crop not in self.crops:
+            raise ValueError("Unknown crop")
+        saved, failed = [], []
+        with self.Session() as s:
+            rows = s.scalars(select(CropRequest).where(CropRequest.id.in_(ids), CropRequest.status == "pending")).all()
+            todo = [(r.id, r.name, json.loads(r.payload)) for r in rows]
+        for rid, typed, body in todo:
+            if body.get("sowing_date"):
+                body["sowing_date"] = date.fromisoformat(body["sowing_date"])
+            left = note if note is not None else next((m["leftover"] for m in cropreg.match(typed, {crop: self.crops[crop]})), "")
+            try:
+                self.add_planting({**body, "crop": crop, "variety_note": left or body.get("variety_note")})
+            except (ValueError, NotFound) as e:
+                failed.append({"id": rid, "message": str(e)})
+                continue
+            with self.Session() as s:
+                r = s.get(CropRequest, rid)
+                r.status, r.crop = "saved", crop
+                s.commit()
+            saved.append(rid)
+        return {"saved": len(saved), "failed": failed}
+
+    def reject_crop_request(self, ids: list[int]) -> dict:
+        with self.Session() as s:
+            rows = s.scalars(select(CropRequest).where(CropRequest.id.in_(ids), CropRequest.status == "pending")).all()
+            for r in rows:
+                r.status = "rejected"
+            s.commit()
+        return {"rejected": len(rows)}
 
     # ------------------------------------------------------------------ forecast
     def forecast(self, crop: str, stage: str | None, spec: ContractSpec) -> dict:
@@ -358,7 +544,7 @@ class Service:
         return out
 
     def prices(self, crop: str) -> dict:
-        if crop not in CROPS:
+        if crop not in self.crops:
             raise ValueError(f"Unknown crop '{crop}'")
         s = self.tables["seasons"].set_index(["year", "crop"])["fpo_price"]
         real = self.real_prices[self.real_prices["crop"] == crop] if len(self.real_prices) else self.real_prices
@@ -403,6 +589,12 @@ class Service:
             "timeline": timeline, "low_confidence": sim.low_confidence,
             "few_seasons": self.models[sim.stage].few_seasons, "seasons_of_history": self.seasons_of_history(),
             "plots": int(len(sim.plots)), "area_acres": float(sim.plots["area_acres"].sum()),
+            # For the price tile: the latest mandi price if one is observed, else the expected harvest price.
+            "price": {"fpo": float(sim.fpo_price),
+                      "mandi": float(sim.observed_price if sim.observed_price is not None
+                                     else sim.fpo_price * np.exp(sim.price_mu)),
+                      "observed": sim.observed_price is not None,
+                      "delivery": float(sim.delivery_prob().mean())},
         }
 
     # ------------------------------------------------------------------ snapshots ("since last week")
@@ -432,7 +624,7 @@ class Service:
 
     def record_snapshots(self, asof: date) -> None:
         """Store each crop's forecast as it stood on `asof` (used by the seed for 'since last week')."""
-        for crop in CROPS:
+        for crop in self.crops:
             stage = (self.settings.get("stage_override") or {}).get(crop) or stage_for_date(self.year, crop, asof)
             f = self.frame(stage)
             target = f[(f["year"] == self.year) & (f["crop"] == crop)]
@@ -491,7 +683,7 @@ class Service:
     # ------------------------------------------------------------------ alerts
     def alerts(self) -> list[dict]:
         out = []
-        for crop, spec in CROPS.items():
+        for crop, spec in self.crops.items():
             try:
                 sim = self.sim(crop)
             except NoData:
@@ -600,7 +792,7 @@ class Service:
         return tags
 
     def replay_years(self, crop: str) -> list[dict]:
-        if crop not in CROPS:
+        if crop not in self.crops:
             raise ValueError(f"Unknown crop '{crop}'")
         years = sorted(self.backtest[self.backtest["crop"] == crop]["year"].unique().tolist())
         return [{"year": int(y), "tags": self._season_tags(crop, int(y))} for y in years]
@@ -695,7 +887,7 @@ class Service:
         return {"contracts": rows}
 
     def _validate_contract(self, data: dict) -> None:
-        if data["crop"] not in CROPS:
+        if data["crop"] not in self.crops:
             raise ValueError("Unknown crop")
         ws, we = data.get("window_start"), data.get("window_end")
         if ws and we and we < ws:
@@ -796,10 +988,19 @@ class Service:
             raise ValueError(f"Village '{name_or_id}' not found.")
         return int(m["cluster_id"].iloc[0])
 
-    def members(self, q: str | None = None, limit: int = 40, offset: int = 0) -> dict:
+    def members(self, q: str | None = None, limit: int = 40, offset: int = 0, village: int | None = None,
+                crop: str | None = None, sort: str = "name") -> dict:
         m = self.tables["members"].merge(self.tables["clusters"][["cluster_id", "name"]].rename(
             columns={"name": "village"}), on="cluster_id")
         m = m[m["joined_year"] <= self.year]
+        p = self.tables["plantings"]
+        cur = p[p["year"] == self.year]
+        if village is not None:
+            m = m[m["cluster_id"] == village]
+        if crop == "none":
+            m = m[~m["member_id"].isin(cur["member_id"])]
+        elif crop:
+            m = m[m["member_id"].isin(cur.loc[cur["crop"] == crop, "member_id"])]
         if q:
             ql = q.strip().lower()
             digits = re.sub(r"\D", "", ql)
@@ -810,16 +1011,27 @@ class Service:
                 mask |= m["phone"].fillna("").str.replace(r"\D", "", regex=True).str.contains(digits, regex=False)
             m = m[mask]
         total = len(m)
-        p = self.tables["plantings"]
-        cur = p[p["year"] == self.year]
+        if sort == "area":
+            area = cur.groupby("member_id")["area_acres"].sum()
+            m = m.assign(_area=m["member_id"].map(area).fillna(0.0)).sort_values(["_area", "name"], ascending=[False, True])
+        elif sort == "village":
+            m = m.sort_values(["village", "name"])
+        elif sort == "joined":
+            m = m.sort_values(["joined_year", "name"], ascending=[False, True])
+        else:
+            m = m.sort_values("name")
         out = []
-        for _, r in m.sort_values("name").iloc[offset: offset + limit].iterrows():
+        page = m.iloc[offset: offset + limit]
+        mine = p[p["member_id"].isin(page["member_id"])].sort_values("year", ascending=False)
+        past = mine.groupby("member_id", sort=False)["crop"].apply(lambda x: list(dict.fromkeys(x)))
+        for _, r in page.iterrows():
             plots = cur[cur["member_id"] == r["member_id"]]
             phone = re.sub(r"\D", "", str(r["phone"] or ""))
             out.append({"member_id": int(r["member_id"]), "name": r["name"], "village": r["village"],
                         "cluster_id": int(r["cluster_id"]), "phone_last4": phone[-4:] if phone else None,
                         "joined_year": int(r["joined_year"]), "irrigation": _s(r["irrigation"]),
                         "has_soil_card": bool(pd.notna(r.get("shc_n"))),
+                        "past_crops": [c for c in past.get(r["member_id"], []) if c in self.crops][:4],
                         "plots": [{"planting_id": int(x["planting_id"]), "crop": x["crop"],
                                    "area_acres": _f(x["area_acres"]), "location_source": _s(x.get("location_source"))}
                                   for _, x in plots.iterrows()]})
@@ -893,7 +1105,7 @@ class Service:
 
     def add_planting(self, data: dict) -> dict:
         member_id, crop = data["member_id"], data["crop"]
-        if crop not in CROPS:
+        if crop not in self.crops:
             raise ValueError("Unknown crop")
         area = float(data["area_acres"])
         if not 0.05 <= area <= 50:
@@ -907,7 +1119,8 @@ class Service:
         warnings = []
         if km is not None and km > MAX_KM_FROM_VILLAGE:
             warnings.append({"kind": "far_from_village", "km": round(km, 1)})
-        fields = {"area_acres": area, "sowing_date": sd, "variety": data.get("variety") or "hybrid",
+        note = " ".join((data.get("variety_note") or "").split())[:40] or None
+        fields = {"area_acres": area, "sowing_date": sd, "variety": data.get("variety") or "hybrid", "variety_note": note,
                   "irrigation": data.get("irrigation"), "lat": lat, "lon": lon, "location_source": source}
         with self.Session() as s:
             pl = s.scalars(select(Planting).where(Planting.member_id == member_id, Planting.year == self.year,
@@ -941,7 +1154,8 @@ class Service:
             for k, v in data.items():
                 if k == "sowing_date" and isinstance(v, str):
                     v = date.fromisoformat(v)
-                if k in ("area_acres", "sowing_date", "variety", "irrigation", "lat", "lon", "location_source"):
+                if k in ("area_acres", "sowing_date", "variety", "variety_note", "irrigation", "lat", "lon",
+                         "location_source"):
                     setattr(pl, k, v)
             s.commit()
         self.reload()
@@ -1008,7 +1222,7 @@ class Service:
             r = r.iloc[0]
             crop = r["crop"]
             cluster_id = int(self.tables["members"].set_index("member_id").loc[r["member_id"], "cluster_id"])
-        if crop not in CROPS or cluster_id is None:
+        if crop not in self.crops or cluster_id is None:
             raise ValueError("Give a plot, or a village and crop.")
         real = self.real_ndvi
         if real is not None and len(real):
@@ -1042,12 +1256,13 @@ class Service:
         p = self.tables["plantings"]
         plots = p[(p["member_id"] == member_id) & (p["year"] == year)]
         crop = data.get("crop") or (plots["crop"].iloc[0] if len(plots) else None)
-        if crop not in CROPS:
+        if crop not in self.crops:
             raise ValueError("Choose the crop: this member has no sowing record this season.")
         plot = plots[plots["crop"] == crop]
         mm = self.tables["members"]
         if member_id not in set(mm["member_id"]):
             raise NotFound("Member not found.")
+        pay = self._clean_payment(data, d)
         with self.Session() as s:
             if data.get("request_id"):
                 dup = s.scalars(select(Delivery).where(Delivery.request_id == data["request_id"])).first()
@@ -1055,7 +1270,7 @@ class Service:
                     return {"id": dup.id, "duplicate": True, "warnings": []}
             row = Delivery(member_id=member_id, planting_id=int(plot["planting_id"].iloc[0]) if len(plot) else None,
                            year=year, crop=crop, date=d, kg_a=kg[0], kg_b=kg[1], kg_c=kg[2],
-                           payment_date=data.get("payment_date"), collection_point=data.get("collection_point"),
+                           **pay, collection_point=data.get("collection_point"),
                            source=data.get("source", "form"), request_id=data.get("request_id"))
             s.add(row)
             s.commit()
@@ -1074,6 +1289,42 @@ class Service:
         else:
             warnings.append({"kind": "no_sowing_record"})
         return {"id": did, "duplicate": False, "warnings": warnings, "crop": crop}
+
+    PAY_METHODS = ("cash", "upi", "bank")
+
+    def _clean_payment(self, data: dict, delivered: date, check_future: bool = True) -> dict:
+        """Payment fields of a delivery. A payment needs its date; amount, method and reference are optional."""
+        paid_on = data.get("payment_date")
+        amount = data.get("payment_amount")
+        method = data.get("payment_method") or None
+        ref = " ".join(str(data.get("payment_ref") or "").split())[:60] or None
+        if paid_on is None:
+            if amount is not None or method or ref:
+                raise ValueError("Give the payment date.")
+            return {"payment_date": None, "payment_amount": None, "payment_method": None, "payment_ref": None}
+        if paid_on < delivered:
+            raise ValueError("The payment date cannot be before the delivery date.")
+        if check_future and paid_on > self.today:
+            raise ValueError("The payment date cannot be after today.")
+        if amount is not None and not (0 <= float(amount) <= 10_000_000):
+            raise ValueError("Enter the amount paid in rupees.")
+        if method is not None and method not in self.PAY_METHODS:
+            raise ValueError("Payment method should be cash, UPI or bank.")
+        return {"payment_date": paid_on, "payment_amount": None if amount is None else float(amount),
+                "payment_method": method, "payment_ref": ref}
+
+    def set_delivery_payment(self, did: int, data: dict) -> dict:
+        """Record (or clear, with no date) the payment for a delivery made earlier."""
+        with self.Session() as s:
+            r = s.get(Delivery, did)
+            if r is None:
+                raise NotFound("That delivery no longer exists.")
+            pay = self._clean_payment(data, r.date)
+            for k, v in pay.items():
+                setattr(r, k, v)
+            s.commit()
+        self._refresh_deliveries()
+        return {"id": did, **{k: (v.isoformat() if isinstance(v, date) else v) for k, v in pay.items()}}
 
     def delete_delivery(self, did: int) -> None:
         with self.Session() as s:
@@ -1097,17 +1348,28 @@ class Service:
                 "count": int(len(d)),
                 "recent": [{"id": int(r["id"]), "member_id": int(r["member_id"]), "name": names.get(r["member_id"]),
                             "crop": r["crop"], "kg_a": float(r["kg_a"]), "kg_b": float(r["kg_b"]),
-                            "kg_c": float(r["kg_c"])} for _, r in recent.iterrows()]}
+                            "kg_c": float(r["kg_c"]), **self._pay_out(r)} for _, r in recent.iterrows()],
+                "unpaid": int(d["payment_date"].isna().sum())}
+
+    @staticmethod
+    def _pay_out(r) -> dict:
+        def val(k):
+            v = r.get(k)
+            return None if v is None or pd.isna(v) else v
+        day, amount = val("payment_date"), val("payment_amount")
+        return {"payment_date": pd.Timestamp(day).date().isoformat() if day is not None else None,
+                "payment_amount": float(amount) if amount is not None else None,
+                "payment_method": val("payment_method"), "payment_ref": val("payment_ref")}
 
     # ------------------------------------------------------------------ imports
     TEMPLATE_COLUMNS = {
         "members": ["name", "village", "phone", "irrigation", "joined_year"],
         "deliveries": ["date", "member_id", "member_name", "village", "crop", "kg_grade_a", "kg_grade_b",
-                       "kg_grade_c", "payment_date"],
+                       "kg_grade_c", "payment_date", "amount_paid", "payment_method"],
     }
     TEMPLATE_EXAMPLES = {
         "members": [["Example Name", "Hosahalli", "9800000000", "borewell", "2024"]],
-        "deliveries": [["15/01/2026", "", "Example Name", "Hosahalli", "tomato", "420", "180", "60", "22/01/2026"]],
+        "deliveries": [["15/01/2026", "", "Example Name", "Hosahalli", "tomato", "420", "180", "60", "22/01/2026", "5712", "upi"]],
     }
 
     def template(self, kind: str, fmt: str) -> tuple[bytes, str]:
@@ -1242,12 +1504,18 @@ class Service:
                 kg.append(float(v) if v not in (None, "") else 0.0)
             if min(kg) < 0 or sum(kg) <= 0:
                 raise ValueError("Weights should be zero or more, with at least one grade filled.")
-            crop = str(r.get("crop") or "").strip().lower().replace("green chilli", "chilli")
-            if crop not in CROPS:
-                raise ValueError(f"Crop '{r.get('crop')}' should be tomato, onion or chilli.")
+            hits = [h for h in cropreg.match(str(r.get("crop") or ""), self.crops) if h["rank"] <= 1]
+            if not hits:
+                raise ValueError(f"Crop '{r.get('crop')}' is not in the crop list. Add it in Settings first.")
+            crop = hits[0]["key"]
+            amt = r.get("amount_paid")
+            amt = float(str(amt).replace(",", "").replace("₹", "")) if amt not in (None, "") else None
+            method = str(r.get("payment_method") or "").strip().lower() or None
+            method = {"bank transfer": "bank", "neft": "bank", "imps": "bank", "gpay": "upi", "phonepe": "upi"}.get(method, method)
+            paid = self._clean_payment({"payment_date": pay, "payment_amount": amt, "payment_method": method}, d, check_future=False)
         except ValueError as e:
             return {"status": "error", "message": str(e), "display": disp}
-        data = {"date": d, "payment_date": pay, "kg_a": kg[0], "kg_b": kg[1], "kg_c": kg[2], "crop": crop,
+        data = {"date": d, **paid, "kg_a": kg[0], "kg_b": kg[1], "kg_c": kg[2], "crop": crop,
                 "source": "import"}
         m = self.tables["members"]
         mid = r.get("member_id")
@@ -1312,6 +1580,7 @@ class Service:
                         pl = p[(p["member_id"] == d["member_id"]) & (p["year"] == yr) & (p["crop"] == d["crop"])]
                         s.add(Delivery(member_id=d["member_id"], year=yr, crop=d["crop"], date=d["date"],
                                        kg_a=d["kg_a"], kg_b=d["kg_b"], kg_c=d["kg_c"], payment_date=d["payment_date"],
+                                       payment_amount=d["payment_amount"], payment_method=d["payment_method"],
                                        planting_id=int(pl["planting_id"].iloc[0]) if len(pl) else None,
                                        source="import"))
                 s.commit()
@@ -1331,8 +1600,8 @@ class Service:
             "fpo_name": self.settings["fpo_name"], "demo_mode": self.demo, "demo_date": self.today.isoformat(),
             "current_year": self.year, "stage_override": self.settings.get("stage_override") or {},
             "stages": {c: {"derived": stage_for_date(self.year, c, self.today), "current": self.current_stage(c)}
-                       for c in CROPS},
-            "fpo_prices": {c: self.fpo_price(c) for c in CROPS},
+                       for c in self.crops},
+            "fpo_prices": {c: self.fpo_price(c) for c in self.crops},
             "data_sources": self.data_sources(), "history_from": self.settings.get("history_from"),
             "models": {"trained_at": self.trained_at, "seasons": self.trained_seasons}, "job": self.job_status(),
             "season_window": [date(self.year, 6, 1).isoformat(), date(self.year + 1, 5, 31).isoformat()],
@@ -1348,7 +1617,7 @@ class Service:
         if patch.get("stage_override") is not None:
             so = {}
             for crop, st in patch["stage_override"].items():
-                if crop not in CROPS:
+                if crop not in self.crops:
                     raise ValueError(f"Unknown crop '{crop}'")
                 if st in (None, "", "auto"):
                     continue
@@ -1361,7 +1630,7 @@ class Service:
         if patch.get("fpo_prices"):
             with self.Session() as s:
                 for crop, price in patch["fpo_prices"].items():
-                    if crop not in CROPS:
+                    if crop not in self.crops:
                         raise ValueError(f"Unknown crop '{crop}'")
                     if not 0 < float(price) < 1000:
                         raise ValueError("FPO price should be between Rs 0 and Rs 1000 per kg.")

@@ -1,8 +1,8 @@
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { ClipboardList, Handshake, History, Home, Share2 } from "lucide-react";
+import { FileSpreadsheet, Handshake, History, Home, MapPin, Menu, Settings as SettingsIcon, Share2, Sprout, Truck, Users } from "lucide-react";
 import { useT } from "./i18n.jsx";
-import { api, fmtLong, getPin, invalidate, prefetch, qs, setPin, useLocalState, useQuery } from "./lib.js";
-import { Button, Dialog, ErrorState, Field, Logo, PageBoundary, Seg, SkeletonBlock, ToastProvider, errorText } from "./ui.jsx";
+import { api, getPin, invalidate, prefetch, qs, setPin, useLocalState, useQuery } from "./lib.js";
+import { Button, Dialog, ErrorState, Field, PageBoundary, Seg, SkeletonBlock, ToastProvider, Wordmark, errorText } from "./ui.jsx";
 
 const HomePage = lazy(() => import("./pages/Home.jsx"));
 const Requests = lazy(() => import("./pages/Requests.jsx"));
@@ -10,6 +10,7 @@ const NewRequest = lazy(() => import("./pages/NewRequest.jsx"));
 const Record = lazy(() => import("./pages/Record.jsx"));
 const Track = lazy(() => import("./pages/Track.jsx"));
 const Report = lazy(() => import("./pages/Report.jsx"));
+const Settings = lazy(() => import("./pages/record/Settings.jsx"));
 
 // ---------------------------------------------------------------- router (History API; the server serves index.html for every path)
 const RouterCtx = createContext(null);
@@ -57,19 +58,19 @@ export function cropName(meta, key, lang) {
   return lang === "kn" ? c.name_kn : c.name;
 }
 
-const AREAS = [
+// Sidebar: the season views, then one item per data-entry job, then Settings. Paths stay /record/... so old links work.
+export const NAV = [
   { key: "home", path: "/", icon: Home, match: (p) => p === "/" },
   { key: "requests", path: "/requests", icon: Handshake, match: (p) => p.startsWith("/requests") },
-  { key: "record", path: "/record", icon: ClipboardList, match: (p) => p.startsWith("/record") },
   { key: "track", path: "/track", icon: History, match: (p) => p.startsWith("/track") },
+  { key: "members", path: "/record/members", icon: Users, match: (p) => p.startsWith("/record/members"), group: "data" },
+  { key: "delivery", path: "/record/delivery", icon: Truck, match: (p) => p.startsWith("/record/delivery"), group: "data" },
+  { key: "sowing", path: "/record/sowing", icon: Sprout, match: (p) => p.startsWith("/record/sowing"), group: "data" },
+  { key: "visit", path: "/record/visit", icon: MapPin, match: (p) => p.startsWith("/record/visit"), group: "data" },
+  { key: "import", path: "/record/import", icon: FileSpreadsheet, match: (p) => p.startsWith("/record/import") || p.startsWith("/record/whatsapp"), group: "data" },
+  { key: "settings", path: "/settings", icon: SettingsIcon, match: (p) => p.startsWith("/settings"), group: "foot" },
 ];
-
-export const ROLES = [
-  { key: "manager", path: "/" },
-  { key: "board", path: "/requests" },
-  { key: "field", path: "/record/visit" },
-  { key: "clerk", path: "/record/delivery" },
-];
+const TABS = ["home", "requests", "members", "delivery"];
 
 export default function App() {
   return (
@@ -91,18 +92,17 @@ function Root() {
   return <Gate />;
 }
 
-// ---------------------------------------------------------------- PIN screen, then role chooser, then the app
+// ---------------------------------------------------------------- PIN screen, then the app
 function Gate() {
   const [authed, setAuthed] = useState(() => !!getPin());
-  const [role, setRole] = useLocalState("lakshya.role", null);
   useEffect(() => {
+    try { localStorage.removeItem("lakshya.role"); } catch { /* the role chooser is gone; drop its old value */ }
     const on = () => { setPin(""); setAuthed(false); };
     window.addEventListener("lakshya:pin", on);
     return () => window.removeEventListener("lakshya:pin", on);
   }, []);
   if (!authed) return <PinScreen onDone={() => { setAuthed(true); invalidate("/"); }} />;
-  if (!role) return <RoleScreen onPick={setRole} />;
-  return <Shell role={role} setRole={setRole} />;
+  return <Shell />;
 }
 
 function PinScreen({ onDone }) {
@@ -128,8 +128,7 @@ function PinScreen({ onDone }) {
     <div className="center-screen">
       <form className="pin-card form" onSubmit={submit} noValidate>
         <div className="row between">
-          <div className="row"><span style={{ background: "var(--forest-800)", borderRadius: 8, display: "grid", padding: 4 }}><Logo size={30} /></span>
-            <b style={{ fontFamily: "var(--display)", fontSize: 24 }}>Lakshya</b></div>
+          <Wordmark size={28} />
           <Seg label={t("shell.language")} value={lang} onChange={setLang}
             options={[{ value: "en", label: "EN" }, { value: "kn", label: "ಕನ್ನಡ" }]} />
         </div>
@@ -149,92 +148,92 @@ function PinScreen({ onDone }) {
   );
 }
 
-function RoleScreen({ onPick }) {
+// ---------------------------------------------------------------- shell
+function NavLinks({ items, path, size = 20 }) {
   const { t } = useT();
-  const { go } = useRouter();
-  return (
-    <div className="center-screen">
-      <div className="pin-card stack" style={{ width: "min(560px, 100%)" }}>
-        <h1 className="section-title" style={{ fontSize: 22 }}>{t("role.title")}</h1>
-        <p className="muted">{t("role.sub")}</p>
-        <div className="roles">
-          {ROLES.map((r) => (
-            <button key={r.key} type="button" className="role-btn" onClick={() => { onPick(r.key); go(r.path, { replace: true }); }}>
-              <b>{t(`role.${r.key}`)}</b><span>{t(`role.${r.key}.job`)}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  return items.map(({ key, path: to, icon: Icon, match }) => (
+    <Link key={key} to={to} aria-current={match(path) ? "page" : undefined}>
+      <Icon size={size} aria-hidden="true" /><span>{t(`nav.${key}`)}</span>
+    </Link>
+  ));
 }
 
-// ---------------------------------------------------------------- shell
-function Shell({ role, setRole }) {
+function Shell() {
   const { t, lang, setLang } = useT();
-  const { path } = useRouter();
+  const { path, go } = useRouter();
   const meta = useQuery("/meta");
-  const [crop, setCropRaw] = useLocalState("lakshya.crop", "tomato");
+  const [cropRaw, setCropRaw] = useLocalState("lakshya.crop", null);
   const [share, setShare] = useState(false);
   const setCrop = useCallback((c) => setCropRaw(c), [setCropRaw]);
+  // the chosen crop, or the FPO's first crop: no crop name is built into the app
+  const keys = meta.data?.crops.map((c) => c.key) || [];
+  const crop = keys.includes(cropRaw) ? cropRaw : keys[0] || cropRaw;
+
+  // old paths: the Record data menu and the settings that lived inside it
+  useEffect(() => {
+    if (path === "/record") go("/record/members", { replace: true });
+    else if (path === "/record/settings") go("/settings", { replace: true });
+  }, [path, go]);
 
   // prefetch the screens people open next from the home screen
   useEffect(() => {
-    if (!meta.data) return;
+    if (!meta.data || !crop) return;
     prefetch("/crops");
     prefetch(`/home${qs({ crop })}`);
     prefetch("/alerts");
     prefetch(`/contracts${qs({ crop })}`);
   }, [meta.data, crop]);
 
-  const ctx = useMemo(() => ({ meta: meta.data, crop, setCrop, role, setRole }), [meta.data, crop, setCrop, role, setRole]);
+  const ctx = useMemo(() => ({ meta: meta.data, crop, setCrop }), [meta.data, crop, setCrop]);
   const synthetic = meta.data && (meta.data.demo || Object.values(meta.data.data_sources || {}).some((s) => s.status !== "real"));
 
   let page;
   if (path === "/") page = <HomePage />;
   else if (path === "/requests") page = <Requests />;
   else if (path === "/requests/new") page = <NewRequest />;
-  else if (path.startsWith("/record")) page = <Record />;
+  else if (path.startsWith("/record/")) page = <Record />;
   else if (path === "/track") page = <Track />;
+  else if (path === "/settings") page = <Settings />;
+  else if (path === "/more") page = <More />;
   else page = <NotFound />;
+
+  const main = NAV.filter((n) => !n.group);
+  const data = NAV.filter((n) => n.group === "data");
+  const foot = NAV.filter((n) => n.group === "foot");
+  const tabs = TABS.map((k) => NAV.find((n) => n.key === k));
+  const inMore = !tabs.some((n) => n.match(path));
 
   return (
     <AppCtx.Provider value={ctx}>
       <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("shell.skip")}</a>
       <div className="shell">
         <aside className="sidebar on-dark" aria-label={t("shell.nav")}>
-          <Link to="/" className="brand">
-            <Logo />
-            <div><div className="brand-name">Lakshya</div><div className="brand-sub">{t("shell.tagline")}</div></div>
-          </Link>
+          <Link to="/" className="brand" aria-label="Lakshya"><Wordmark dark /></Link>
           <nav className="nav" aria-label={t("shell.nav")}>
-            {AREAS.map(({ key, path: to, icon: Icon, match }) => (
-              <Link key={key} to={to} aria-current={match(path) ? "page" : undefined}>
-                <Icon size={20} aria-hidden="true" /><span>{t(`nav.${key}`)}</span>
-              </Link>
-            ))}
+            <NavLinks items={main} path={path} />
+            <div className="nav-group">{t("nav.dataGroup")}</div>
+            <NavLinks items={data} path={path} />
+            <div className="nav-group" aria-hidden="true" />
+            <NavLinks items={foot} path={path} />
           </nav>
           <Button variant="on-dark share" onClick={() => setShare(true)}><Share2 size={18} aria-hidden="true" />{t("shell.share")}</Button>
-          <div className="sidebar-foot">
-            {meta.data && <><b>{meta.data.fpo}</b>{t("shell.season", { year: meta.data.year })}</>}
-          </div>
+          {meta.data && <div className="sidebar-foot"><b>{meta.data.fpo}</b></div>}
         </aside>
 
         <main className="main" id="main" tabIndex={-1}>
           <div className="topbar">
-            <Link to="/" className="mobile-brand">Lakshya</Link>
-            {meta.data && <span className="who">{fmtLong(meta.data.today)}</span>}
+            <Link to="/" className="mobile-brand" aria-label="Lakshya"><Wordmark size={22} /></Link>
+            {synthetic && (
+              <div className="demo-banner" role="note">
+                <b>{t("shell.demo")}</b><span>{t("shell.demoBody")}</span>
+              </div>
+            )}
             <span className="spacer" />
             <Button variant="ghost mobile-share" className="mobile-only" onClick={() => setShare(true)}
               aria-label={t("shell.share")}><Share2 size={18} aria-hidden="true" /></Button>
             <Seg label={t("shell.language")} value={lang} onChange={setLang}
               options={[{ value: "en", label: "EN" }, { value: "kn", label: "ಕನ್ನಡ" }]} />
           </div>
-          {synthetic && (
-            <div className="demo-banner" role="note">
-              <b>{t("shell.demo")}</b><span>{t("shell.demoBody")}</span>
-            </div>
-          )}
           {meta.error && !meta.data ? (
             <ErrorState error={meta.error} onRetry={meta.reload} />
           ) : !meta.data ? (
@@ -245,15 +244,25 @@ function Shell({ role, setRole }) {
         </main>
 
         <nav className="tabbar" aria-label={t("shell.nav")}>
-          {AREAS.map(({ key, path: to, icon: Icon, match }) => (
-            <Link key={key} to={to} aria-current={match(path) ? "page" : undefined}>
-              <Icon size={22} aria-hidden="true" /><span>{t(`nav.${key}`)}</span>
-            </Link>
-          ))}
+          <NavLinks items={tabs} path={path} size={22} />
+          <Link to="/more" aria-current={inMore ? "page" : undefined}><Menu size={22} aria-hidden="true" /><span>{t("nav.more")}</span></Link>
         </nav>
       </div>
       <ShareDialog open={share} onClose={() => setShare(false)} />
     </AppCtx.Provider>
+  );
+}
+
+/** Phone only: everything the tab bar has no room for. */
+function More() {
+  const { t } = useT();
+  const { path } = useRouter();
+  const rest = NAV.filter((n) => !TABS.includes(n.key));
+  return (
+    <div className="page">
+      <h1 className="page-title">{t("nav.more")}</h1>
+      <nav className="more-list" aria-label={t("nav.more")}><NavLinks items={rest} path={path} size={22} /></nav>
+    </div>
   );
 }
 

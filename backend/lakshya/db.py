@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 from sqlalchemy import (Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text,
-                        UniqueConstraint, create_engine, func)
+                        UniqueConstraint, create_engine, func, inspect, text)
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import ARTIFACT_DIR, DATABASE_URL
@@ -57,6 +57,7 @@ class Planting(Base):
     area_acres = Column(Float)
     sowing_date = Column(Date, nullable=True)
     variety = Column(String(20))
+    variety_note = Column(String(40), nullable=True)  # extra words typed with the crop, e.g. "red" in "red tomato"
     irrigation = Column(String(20), nullable=True)  # plot's own irrigation if reported; else the member's
     lat = Column(Float, nullable=True)
     lon = Column(Float, nullable=True)
@@ -144,6 +145,9 @@ class Delivery(Base):
     kg_b = Column(Float, nullable=False, default=0)
     kg_c = Column(Float, nullable=False, default=0)
     payment_date = Column(Date, nullable=True)
+    payment_amount = Column(Float, nullable=True)  # rupees paid to the member for this delivery
+    payment_method = Column(String(10), nullable=True)  # cash | upi | bank
+    payment_ref = Column(String(60), nullable=True)  # UPI or bank reference
     collection_point = Column(String(80), nullable=True)
     source = Column(String(10), nullable=False, default="form")  # form | import
     request_id = Column(String(64), nullable=True, unique=True)  # makes a double-tap harmless
@@ -181,6 +185,19 @@ class FieldReport(Base):
     parsed = Column(Text)
     lat = Column(Float, nullable=True)
     lon = Column(Float, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class CropRequest(Base):
+    """A sowing report for a crop that is not in the crop list yet. It waits here until an admin merges the
+    typed name into an existing crop or adds it as a new crop; then the report is saved as a planting."""
+    __tablename__ = "crop_requests"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(60), nullable=False)  # what was typed
+    member_id = Column(Integer, nullable=True)
+    payload = Column(Text, nullable=False)  # JSON: the sowing report without its crop
+    status = Column(String(10), nullable=False, default="pending")  # pending | saved | rejected
+    crop = Column(String(20), nullable=True)  # the crop it was saved under
     created_at = Column(DateTime, server_default=func.now())
 
 
@@ -224,6 +241,19 @@ class BacktestRow(Base):
     actual = Column(Float)
     produced_actual = Column(Float)
     produced_q50 = Column(Float)
+
+
+def add_missing_columns(engine) -> None:
+    """create_all makes new tables but not new columns of old ones: add those (nullable) by hand."""
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in have and col.nullable:
+                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}'))
 
 
 def get_engine(url: str | None = None):

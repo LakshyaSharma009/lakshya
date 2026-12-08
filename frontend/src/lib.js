@@ -298,7 +298,6 @@ export function splitArea(acres) {
 }
 
 export const STAGES = ["sowing", "mid", "preharvest"];
-export const CROPS = ["tomato", "onion", "chilli"];
 
 /** Quantile-array helpers: q holds N sorted values at evenly spaced probabilities 0..1. */
 export function probBelow(q, v) {

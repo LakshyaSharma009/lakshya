@@ -20,11 +20,14 @@ export default function Visit() {
   const name = cropName(meta, crop, lang);
   return (
     <>
-      <RecordHead title={t("record.visit")} sub={t("visit.sub")} />
-      <FieldGroup label={t("common.crop")}>
-        <Seg label={t("common.crop")} value={crop} onChange={setCrop}
-          options={meta.crops.map((c) => ({ value: c.key, label: cropName(meta, c.key, lang) }))} />
-      </FieldGroup>
+      <RecordHead title={t("record.visit")} />
+      <Field label={t("common.crop")}>
+        <select className="input" value={crop} onChange={(e) => setCrop(e.target.value)} style={{ maxWidth: 360 }}>
+          {meta.crops.filter((c) => c.plots > 0 || c.key === crop).map((c) => (
+            <option key={c.key} value={c.key}>{cropName(meta, c.key, lang)}</option>
+          ))}
+        </select>
+      </Field>
       <section className="card" aria-labelledby="next-h">
         <h2 className="card-title" id="next-h">{t("visit.next")}</h2>
         <p className="small muted" style={{ marginBottom: 8 }}>{t("visit.nextSub")}</p>

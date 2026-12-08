@@ -1,10 +1,11 @@
-// Season settings: prices, the date (and so each crop's stage), data sources, retraining and closing the season.
+// Settings: FPO details, prices, the date (and so each crop's stage), data sources, retraining and closing the season.
 import { useEffect, useState } from "react";
-import { ROLES, cropName, useApp } from "../../App.jsx";
+import { cropName, useApp } from "../../App.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, clearPostCache, fmtLong, invalidate, setPin, useQuery } from "../../lib.js";
 import { Button, Dialog, Field, Loadable, Note, NumInput, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
 import { RecordHead } from "../Record.jsx";
+import { CropsCard } from "./CropList.jsx";
 
 const everything = () => { clearPostCache(); invalidate("/"); };
 
@@ -12,12 +13,13 @@ export default function Settings() {
   const { t } = useT();
   const q = useQuery("/settings");
   return (
-    <>
-      <RecordHead title={t("record.settings")} sub={t("set.sub")} />
-      <RoleCard />
+    <div className="page">
+      <RecordHead title={t("record.settings")} />
       <Loadable q={q} skeleton={<SkeletonBlock lines={8} h={28} />}>
         {(s) => (
           <div className="stack">
+            <FpoCard s={s} />
+            <CropsCard />
             <PricesCard s={s} />
             <DateCard s={s} />
             <SourcesCard s={s} />
@@ -25,23 +27,43 @@ export default function Settings() {
           </div>
         )}
       </Loadable>
-    </>
+    </div>
   );
 }
 
-function RoleCard() {
-  const { role, setRole } = useApp();
-  const { t } = useT();
+function FpoCard({ s }) {
+  const { meta } = useApp();
+  const { t, lang } = useT();
+  const toast = useToast();
+  const [name, setName] = useState(s.fpo_name);
+  const [error, setError] = useState(null);
+  const [pending, setPending] = useState(false);
+  const save = async (e) => {
+    e.preventDefault();
+    if (name.trim().length < 2) { setError(t("set.err.fpoName")); return; }
+    setPending(true); setError(null);
+    try {
+      await api("/settings", { method: "PUT", body: { fpo_name: name.trim() } });
+      everything();
+      toast(t("set.fpoSaved"));
+    } catch (err) { setError(errorText(t, err)); }
+    finally { setPending(false); }
+  };
   return (
-    <section className="card stack" aria-labelledby="role-h">
-      <h2 className="card-title" id="role-h">{t("set.role")}</h2>
-      <Field label={t("set.roleLabel")} help={t("set.roleHelp")}>
-        <select className="input" value={role || ""} onChange={(e) => setRole(e.target.value)}>
-          {ROLES.map((r) => <option key={r.key} value={r.key}>{t(`role.${r.key}`)}</option>)}
-        </select>
+    <form className="card form" onSubmit={save} noValidate aria-labelledby="fpo-h">
+      <h2 className="card-title" id="fpo-h">{t("set.fpo")}</h2>
+      <Field label={t("set.fpoName")} error={error}>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" style={{ maxWidth: 420 }} />
       </Field>
-      <div><Button onClick={() => { setPin(""); window.location.assign("/"); }}>{t("set.signOut")}</Button></div>
-    </section>
+      <dl className="facts">
+        <div><dt>{t("set.season")}</dt><dd>{fmtLong(s.season_window[0])} – {fmtLong(s.season_window[1])}</dd></div>
+        <div><dt>{t("set.villages")}</dt><dd>{meta.villages.length}: {meta.villages.map((v) => v.name).join(", ")}</dd></div>
+      </dl>
+      <div className="row wrap">
+        <Button type="submit" variant="primary" pending={pending}>{t("set.saveFpo")}</Button>
+        <Button onClick={() => { setPin(""); window.location.assign("/"); }}>{t("set.signOut")}</Button>
+      </div>
+    </form>
   );
 }
 

@@ -78,6 +78,25 @@ def test_home_has_one_safe_number_unsold_and_change_since_last_week():
     assert tabs["chilli"]["low_confidence"] is True
 
 
+def test_home_price_tile_compares_mandi_with_fpo():
+    p = client.get("/api/home", params={"crop": "tomato"}).json()["price"]
+    assert p["fpo"] > 0 and p["mandi"] > 0 and 0 <= p["delivery"] <= 1 and isinstance(p["observed"], bool)
+
+
+def test_members_filter_by_village_and_crop_and_sort():
+    village = client.get("/api/meta").json()["villages"][0]
+    r = client.get("/api/members", params={"village": village["cluster_id"], "limit": 500}).json()
+    assert r["total"] > 0 and all(m["cluster_id"] == village["cluster_id"] for m in r["members"])
+    onion = client.get("/api/members", params={"crop": "onion", "limit": 500}).json()["members"]
+    assert onion and all(any(p["crop"] == "onion" for p in m["plots"]) for m in onion)
+    none = client.get("/api/members", params={"crop": "none", "limit": 500}).json()["members"]
+    assert all(not m["plots"] for m in none)
+    by_area = client.get("/api/members", params={"sort": "area", "limit": 20}).json()["members"]
+    areas = [sum(p["area_acres"] for p in m["plots"]) for m in by_area]
+    assert areas == sorted(areas, reverse=True)
+    assert client.get("/api/members", params={"sort": "drop table"}).status_code == 422
+
+
 def test_alerts_name_an_action():
     for a in client.get("/api/alerts").json():
         assert a["action"] in ("price", "visits", "contracts") and a["kind"] and "params" in a

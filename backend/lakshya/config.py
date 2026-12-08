@@ -59,6 +59,8 @@ class CropSpec:
     grade_a_logit: float
     has_history: bool = True
     prior_cv: float = 0.35  # used only when no history exists
+    aliases: tuple[str, ...] = ()  # other names people type for this crop (see crops.py)
+    custom: bool = False  # added by the FPO in Settings, not built in
 
 
 CROPS: dict[str, CropSpec] = {
@@ -66,19 +68,20 @@ CROPS: dict[str, CropSpec] = {
         key="tomato", name="Tomato", name_kn="ಟೊಮೆಟೊ", base_yield_t_per_acre=11.0,
         sow_start=(9, 15), sow_days=35, duration_days=105,
         harvest_spread=(0.3, 0.45, 0.25), base_price=14.0, price_vol=0.24,
-        fpo_price=13.6, grade_a_logit=0.1,
+        fpo_price=13.6, grade_a_logit=0.1, aliases=("tamatar", "tomatoes", "thakkali"),
     ),
     "onion": CropSpec(
         key="onion", name="Onion", name_kn="ಈರುಳ್ಳಿ", base_yield_t_per_acre=7.5,
         sow_start=(10, 20), sow_days=40, duration_days=130,
         harvest_spread=(0.5, 0.5), base_price=18.0, price_vol=0.27,
-        fpo_price=17.5, grade_a_logit=0.4,
+        fpo_price=17.5, grade_a_logit=0.4, aliases=("eerulli", "kanda", "pyaz", "onions"),
     ),
     "chilli": CropSpec(
         key="chilli", name="Green chilli", name_kn="ಹಸಿರು ಮೆಣಸಿನಕಾಯಿ", base_yield_t_per_acre=4.5,
         sow_start=(9, 25), sow_days=30, duration_days=95,
         harvest_spread=(0.25, 0.25, 0.25, 0.25), base_price=30.0, price_vol=0.30,
         fpo_price=29.0, grade_a_logit=0.0, has_history=False, prior_cv=0.45,
+        aliases=("chilli", "chili", "chilly", "mirchi", "menasinakayi"),
     ),
 }
 

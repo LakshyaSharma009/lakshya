@@ -286,11 +286,20 @@ function OptionCard({ o }) {
         {o.key === "split" ? <>{t0(o.firm_t)} t <small>+ {t0(o.optional_t)} t {t("opt.optionalWord")}</small></> : <>{t0(o.volume_t)} <small>t</small></>}
       </span>
       {desc && <span className="rc-desc">{desc}</span>}
-      <span className="kv"><span className={o.p_shortfall > 0.3 ? "risk" : ""}>{shortText(t, o.p_shortfall)}</span></span>
-      <span className="kv"><span>{t("opt.expPenalty")}</span><b>{inr(o.expected_penalty)}</b></span>
-      <span className="kv"><span>{t("opt.badYear")}</span><b>{inr(o.penalty_p90)}</b></span>
+      <LossBox p={o.p_shortfall} expected={o.expected_penalty} bad={o.penalty_p90} />
       <span className="kv"><span>{t("opt.income")}</span><b>{inr(o.expected_revenue)}</b></span>
     </>
+  );
+}
+
+/** One box for every loss figure: how often the promise falls short, then what the penalties come to. */
+function LossBox({ p, expected, bad }) {
+  const { t } = useT();
+  return (
+    <span className={`loss-box ${p > 0.3 ? "risk" : ""}`}>
+      <span className="loss-head"><span>{t("opt.lossRate")}</span><b className="tnum">{p < 0.05 ? "<5%" : pct(p)}</b></span>
+      <span className="loss-sub tnum">{t("opt.lossPenalty", { e: inr(expected), b: inr(bad) })}</span>
+    </span>
   );
 }
 
@@ -308,10 +317,8 @@ function OwnNumber({ d, penalty, onUse, chosen, custom }) {
         <input type="range" min={lo} max={hi} step={1} value={v} onChange={(e) => setV(Number(e.target.value))}
           aria-valuetext={`${t0(v)} t`} />
       </Field>
-      <div className="grid3" aria-live="polite">
-        <div><div className="small muted">{t("opt.shortLabel")}</div><b className={p > 0.3 ? "risk" : ""}>{shortText(t, p)}</b></div>
-        <div><div className="small muted">{t("opt.expPenalty")}</div><b className="tnum">{inr(expectedShortfall(q, v) * penalty)}</b></div>
-        <div><div className="small muted">{t("opt.badYear")}</div><b className="tnum">{inr(badYearShortfall(q, v) * penalty)}</b></div>
+      <div aria-live="polite">
+        <LossBox p={p} expected={expectedShortfall(q, v) * penalty} bad={badYearShortfall(q, v) * penalty} />
       </div>
       <div><Button onClick={() => onUse(v)} aria-pressed={chosen}>{t("nr.useOwn", { t: t0(v) })}</Button></div>
     </div>

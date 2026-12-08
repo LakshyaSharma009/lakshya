@@ -1,11 +1,11 @@
-// This season: one focal sentence (the Safe number appears once), then progressive detail.
+// This season: quick-read tiles, one timeline bar, at most three alerts. Charts stay folded away.
 import { Suspense, lazy, useState } from "react";
-import { AlertOctagon, AlertTriangle, Info } from "lucide-react";
+import { AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Info } from "lucide-react";
 import { Link, cropName, useApp, useRouter } from "../App.jsx";
-import { CropTabs, PriceSheet } from "../components.jsx";
+import { CropQuick, CropTabs, PriceSheet } from "../components.jsx";
 import { useT } from "../i18n.jsx";
 import { fmtDate, pct, qs, t0, t1, useLocalState, useQuery } from "../lib.js";
-import { AnimatedNumber, Button, Details, Empty, Loadable, Note, Seg, Skeleton, SkeletonBlock, Updating } from "../ui.jsx";
+import { AnimatedNumber, Button, Details, Empty, Loadable, Seg, Skeleton, SkeletonBlock, Stat, Updating } from "../ui.jsx";
 
 const Charts = {
   Fan: lazy(() => import("../charts.jsx").then((m) => ({ default: m.FanChart }))),
@@ -14,7 +14,7 @@ const Charts = {
 };
 
 export default function Home() {
-  const { meta, crop } = useApp();
+  const { meta, crop, setCrop } = useApp();
   const { t, lang } = useT();
   const [grade, setGrade] = useLocalState("lakshya.grade", "A");
   const q = useQuery(`/home${qs({ crop, grade_rule: grade })}`);
@@ -22,26 +22,25 @@ export default function Home() {
   const name = cropName(meta, crop, lang);
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">{t("home.title")}</h1>
-          <p className="page-sub">{t("home.sub", { year: meta.year, date: fmtDate(meta.today, { day: "numeric", month: "long" }) })}</p>
-        </div>
+      <div className="page-head with-picker">
+        <h1 className="page-title">{t("home.title")}</h1>
+        <CropTabs />
       </div>
-      <CropTabs />
+      <CropQuick value={crop} onChange={setCrop} />
       {q.error?.code === "no_data" && !q.data ? (
         <Empty title={t("home.noRecords", { crop: name.toLowerCase() })}
           action={<Link to="/record/sowing" className="btn primary">{t("record.sowing")}</Link>}>
           {t("home.noRecordsBody")}
         </Empty>
       ) : (
-        <Loadable q={q} minHeight={300} skeleton={<HeroSkeleton />}>
-          {(d) => <Hero d={d} grade={grade} setGrade={setGrade} updating={q.updating} name={name} />}
+        <Loadable q={q} minHeight={180} skeleton={<HeroSkeleton />}>
+          {(d) => <Hero d={d} grade={grade} setGrade={setGrade} updating={q.updating} />}
         </Loadable>
       )}
+      {q.data ? <Timeline d={q.data} today={meta.today} /> : <Skeleton h={86} />}
       <div className="grid2">
+        {q.data ? <PriceTile d={q.data} name={name} onOpen={() => setPriceFor(crop)} /> : <div className="card"><SkeletonBlock lines={3} /></div>}
         <Attention onPrice={setPriceFor} />
-        {q.data ? <Timeline d={q.data} /> : <div className="card"><SkeletonBlock lines={3} /></div>}
       </div>
       {q.data && <MoreDetail crop={crop} grade={grade} />}
       <PriceSheet crop={priceFor || crop} open={!!priceFor} onClose={() => setPriceFor(null)} />
@@ -52,46 +51,38 @@ export default function Home() {
 function HeroSkeleton() {
   return (
     <div className="hero" aria-hidden="true">
-      <Skeleton h={34} w="80%" style={{ opacity: 0.25 }} />
-      <Skeleton h={18} w="60%" style={{ opacity: 0.2, marginTop: 12 }} />
-      <Skeleton h={44} w="40%" style={{ opacity: 0.2, marginTop: 22 }} />
+      <Skeleton h={18} w="30%" style={{ opacity: 0.25 }} />
+      <Skeleton h={48} w="45%" style={{ opacity: 0.2, marginTop: 12 }} />
+      <Skeleton h={18} w="70%" style={{ opacity: 0.2, marginTop: 18 }} />
     </div>
   );
 }
 
-function Hero({ d, grade, setGrade, updating, name }) {
+// ---------------------------------------------------------------- the season in tiles
+function Hero({ d, grade, setGrade, updating }) {
   const { t } = useT();
   const lv = d.levels;
   const u = d.unsold;
-  const gradeLabel = grade === "A" ? t("grade.A") : t("grade.AB");
   return (
     <section className="hero on-dark" aria-labelledby="focal">
-      <div className="row between wrap" style={{ alignItems: "flex-start", gap: 12 }}>
-        <p className="focal" id="focal">
-          {t("home.focal", {
-            safe: <span className="safe-num"><AnimatedNumber value={lv.safe} /> t</span>,
-            grade: gradeLabel, crop: name.toLowerCase(),
-          })}
-        </p>
+      <div className="hero-tiles">
+        <Stat big tone="safe" label={<span id="focal">{t("home.safeTile")}</span>}
+          value={<><AnimatedNumber value={lv.safe} /> t</>} note={t("home.safeLine")}>
+          <Seg dark label={t("home.buyerTakes")} value={grade} onChange={setGrade}
+            options={[{ value: "A", label: t("grade.Aonly") }, { value: "AB", label: t("grade.AB") }]} />
+        </Stat>
+        <Stat label={t("level.balanced")} value={<><AnimatedNumber value={lv.balanced} /> t</>} />
+        <Stat label={t("level.risky")} value={<><AnimatedNumber value={lv.risky} /> t</>} />
+        <Stat label={t("home.signedTile")} value={`${t0(u.signed_t)} t`}
+          note={u.proposed_t > 0 ? t("home.proposedShort", { t: t0(u.proposed_t) }) : null} />
+        <Stat label={t("home.stillSafe")} value={`${t0(u.still_safe_t)} t`} tone={u.still_safe_t <= 0 ? "risk" : ""} />
+      </div>
+      <div className="hero-foot">
+        {d.change && <Change c={d.change} />}
+        {d.low_confidence && <span className="chip-dark">{t("home.lowConfidenceShort")}</span>}
+        {!d.low_confidence && d.few_seasons && <span className="chip-dark">{t("home.fewSeasonsShort", { n: d.seasons_of_history })}</span>}
         <Updating on={updating} />
       </div>
-      <p className="focal-sub">
-        {t("home.levels")} {t("level.balanced")}: <b className="tnum"><AnimatedNumber value={lv.balanced} /> t</b>.{" "}
-        {t("level.risky")}: <b className="tnum"><AnimatedNumber value={lv.risky} /> t</b>.
-      </p>
-      <div className="hero-row">
-        <span className="seg-label">{t("home.buyerTakes")}</span>
-        <Seg dark label={t("home.buyerTakes")} value={grade} onChange={setGrade}
-          options={[{ value: "A", label: t("grade.Aonly") }, { value: "AB", label: t("grade.AB") }]} />
-      </div>
-      <p className="focal-sub" style={{ marginTop: 16 }}>
-        {t("home.promised")}: <b className="tnum">{t0(u.signed_t)} t</b> {t("home.signed")}
-        {u.proposed_t > 0 && <> ({t("home.proposedToo", { t: t0(u.proposed_t) })})</>}
-        {" · "}{t("home.stillSafe")}: <b className="tnum">{t0(u.still_safe_t)} t</b>
-      </p>
-      {d.change && <Change c={d.change} />}
-      {d.low_confidence && <p className="note">{t("home.lowConfidence")}</p>}
-      {!d.low_confidence && d.few_seasons && <p className="note">{t("home.fewSeasons", { n: d.seasons_of_history })}</p>}
     </section>
   );
 }
@@ -99,7 +90,7 @@ function Hero({ d, grade, setGrade, updating, name }) {
 function Change({ c }) {
   const { t } = useT();
   const since = fmtDate(c.since);
-  if (Math.abs(c.delta) < 0.5) return <p className="focal-sub">{t("change.same", { date: since })}</p>;
+  if (Math.abs(c.delta) < 0.5) return <span className="chip-dark">{t("change.sameShort", { date: since })}</span>;
   const r = c.reason || {};
   let why = t("change.records");
   if (r.kind === "price") why = r.pct > 0 ? t("change.priceUp", { pct: pct(Math.abs(r.pct)) }) : t("change.priceDown", { pct: pct(Math.abs(r.pct)) });
@@ -107,8 +98,79 @@ function Change({ c }) {
   else if (r.kind === "sowing") why = r.n > 0 ? t("change.sowingMore", { n: r.n }) : t("change.sowingLess", { n: -r.n });
   else if (r.kind === "visits") why = t("change.visits", { n: Math.abs(r.n) });
   else if (r.kind === "area") why = t("change.area", { acres: t1(Math.abs(r.acres)) });
-  const key = c.delta > 0 ? "change.up" : "change.down";
-  return <p className="focal-sub">{t(key, { t: t0(Math.abs(c.delta)), date: since, why })}</p>;
+  const up = c.delta > 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className="chip-dark">
+      <Icon size={16} aria-hidden="true" />
+      <b className="tnum">{up ? "+" : "−"}{t0(Math.abs(c.delta))} t</b>&nbsp;{t("change.sinceShort", { date: since })} · {why}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- season progress: one bar, today marked
+function Timeline({ d, today }) {
+  const { t } = useT();
+  const stops = d.timeline;
+  const at = (iso) => new Date(iso + "T00:00:00").getTime();
+  const now = at(today);
+  // stages sit at even spacing; today is placed between the two stages it falls between
+  let pos = 0;
+  for (let i = 0; i < stops.length; i++) {
+    const a = at(stops[i].date);
+    const b = i + 1 < stops.length ? at(stops[i + 1].date) : null;
+    if (now < a) break;
+    const step = 100 / (stops.length - 1);
+    pos = b == null ? 100 : i * step + Math.min(1, (now - a) / Math.max(1, b - a)) * step;
+  }
+  const current = stops.find((s) => s.state === "now");
+  return (
+    <section className="card tl-card" aria-labelledby="tl">
+      <div className="row between wrap" style={{ marginBottom: 14 }}>
+        <h2 className="card-title" id="tl">{t("home.progress")}</h2>
+        {current && <span className="small"><b>{t(`stage.${current.stage}`)}</b> · {t(`stage.${current.stage}.brings`)}</span>}
+      </div>
+      <div className="tl-bar" role="img" aria-label={t("home.progressLabel", { stage: current ? t(`stage.${current.stage}`) : "", date: fmtDate(today) })}>
+        <div className="tl-fill" style={{ width: `${pos}%` }} />
+        {stops.map((s, i) => (
+          <span key={s.stage} className={`tl-dot ${s.state}`} style={{ left: `${(i / (stops.length - 1)) * 100}%` }} />
+        ))}
+        <span className="tl-today" style={{ left: `${pos}%` }}><span>{t("chart.today")}</span></span>
+      </div>
+      <ol className="tl-labels">
+        {stops.map((s) => (
+          <li key={s.stage} className={s.state} aria-current={s.state === "now" ? "step" : undefined}>
+            <b>{t(`stage.${s.stage}`)}</b><span>{fmtDate(s.date)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- price tile: mandi against the FPO price
+function PriceTile({ d, name, onOpen }) {
+  const { t } = useT();
+  const p = d.price;
+  if (!p) return null;
+  const gap = p.mandi / p.fpo - 1;
+  const up = gap >= 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <section className="card price-tile" aria-labelledby="pt-h">
+      <h2 className="card-title" id="pt-h">{name} · {p.observed ? t("home.mandi") : t("home.mandiExpected")}</h2>
+      <div className={`price-gap ${up && gap > 0.1 ? "risk" : ""}`}>
+        <Icon size={30} aria-hidden="true" />
+        <span className="tnum">{up ? "+" : "−"}{pct(Math.abs(gap))}</span>
+        <span className="price-vs">{t("home.vsFpo")}</span>
+      </div>
+      <div className="small muted tnum">₹{t1(p.mandi)} {t("home.vs")} ₹{t1(p.fpo)} {t("common.perKg")}</div>
+      <div className="row between wrap" style={{ marginTop: 10 }}>
+        <span className="small">{t("home.delivering")}: <b className="tnum">{pct(p.delivery)}</b></span>
+        <Button onClick={onOpen}>{t("alert.act.price")}<ArrowRight size={16} aria-hidden="true" /></Button>
+      </div>
+    </section>
+  );
 }
 
 // ---------------------------------------------------------------- needs attention (at most 3, each with an action)
@@ -140,22 +202,19 @@ function Attention({ onPrice }) {
         {(xs) => {
           const sorted = [...xs].sort((a, b) => (a.crop === crop ? 0 : 1) - (b.crop === crop ? 0 : 1)).slice(0, 3);
           return (
-            <ul className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            <ul className="list attn" style={{ margin: 0, padding: 0, listStyle: "none" }}>
               {sorted.map((a, i) => {
                 const Icon = SEV[a.severity] || Info;
                 const name = cropName(meta, a.crop, lang);
                 const [title, body] = alertText(t, a, name);
                 const action = a.action === "price" ? [t("alert.act.price"), () => onPrice(a.crop)]
-                  : a.action === "contracts" ? [t("alert.act.contracts", { crop: name.toLowerCase() }), () => go(`/requests`)]
+                  : a.action === "contracts" ? [t("alert.act.contractsShort"), () => go(`/requests`)]
                   : [t("alert.act.visits"), () => go(`/record/visit${qs({ crop: a.crop })}`)];
                 return (
                   <li key={i} className="list-item">
-                    <span className={`alert-sev ${a.severity}`}><Icon size={18} aria-hidden="true" /></span>
-                    <div className="grow stack-sm">
-                      <div><span className="sev-word">{t(`sev.${a.severity}`)}</span>: <b>{title}</b></div>
-                      <div className="small muted">{body}</div>
-                      <div><Button onClick={action[1]}>{action[0]}</Button></div>
-                    </div>
+                    <span className={`alert-sev ${a.severity}`} title={t(`sev.${a.severity}`)}><Icon size={18} aria-hidden="true" /></span>
+                    <div className="grow" title={body}><b>{title}</b><span className="sr-only">. {t(`sev.${a.severity}`)}. {body}</span></div>
+                    <Button onClick={action[1]}>{action[0]}</Button>
                   </li>
                 );
               })}
@@ -167,25 +226,7 @@ function Attention({ onPrice }) {
   );
 }
 
-function Timeline({ d }) {
-  const { t } = useT();
-  return (
-    <section className="card" aria-labelledby="tl">
-      <div className="card-head"><h2 className="card-title" id="tl">{t("home.progress")}</h2></div>
-      <ol className="timeline" style={{ margin: 0, padding: 0, listStyle: "none" }}>
-        {d.timeline.map((s) => (
-          <li key={s.stage} className={`tl ${s.state}`} aria-current={s.state === "now" ? "step" : undefined}>
-            <div className="tl-state">{t(`tl.${s.state}`)} · {fmtDate(s.date)}</div>
-            <div className="tl-name">{t(`stage.${s.stage}`)}</div>
-            <div className="tl-body">{t(`stage.${s.stage}.brings`)}</div>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------- collapsed sections
+// ---------------------------------------------------------------- charts, folded away
 function MoreDetail({ crop, grade }) {
   const { t } = useT();
   const [want, setWant] = useState(false);
@@ -198,17 +239,12 @@ function MoreDetail({ crop, grade }) {
   const fq = want ? f : { loading: true };
   return (
     <div className="stack">
-      <Details title={t("home.built")} onOpen={() => setWant(true)}>
-        <Loadable q={fq} skeleton={<SkeletonBlock lines={4} />}>{(d) => <Built d={d} grade={grade} />}</Loadable>
-      </Details>
       <Details title={t("home.sure")} onOpen={() => setWant(true)}>
-        <p className="small muted" style={{ marginBottom: 10 }}>{t("home.sureSub")}</p>
         <Loadable q={fq} skeleton={chartFallback}>
           {(d) => <Suspense fallback={chartFallback}><Charts.Fan fan={d.fan} /></Suspense>}
         </Loadable>
       </Details>
       <Details title={t("home.weekly")} onOpen={() => setWant(true)}>
-        <p className="small muted" style={{ marginBottom: 10 }}>{t("home.weeklySub")}</p>
         <Loadable q={fq} skeleton={chartFallback}>
           {(d) => (
             <Suspense fallback={chartFallback}>
@@ -231,19 +267,3 @@ function MoreDetail({ crop, grade }) {
     </div>
   );
 }
-
-function Built({ d, grade }) {
-  const { t } = useT();
-  const steps = [
-    [t("built.harvest"), t("built.harvestBody", { mid: t0(d.produced.q50), lo: t0(d.produced.q10), hi: t0(d.produced.q90) })],
-    [grade === "A" ? t("built.gradeA") : t("built.gradeAB"), t("built.gradeBody", { share: pct(d.grade_share) })],
-    [t("built.deliver"), t("built.deliverBody", { share: pct(d.delivery.avg_prob), price: t1(d.price.expected_harvest) })],
-    [t("built.shared"), t("built.sharedBody")],
-  ];
-  return (
-    <ol className="stack" style={{ margin: 0, paddingLeft: 22 }}>
-      {steps.map(([h, b]) => <li key={h}><b>{h}</b><div className="small muted">{b}</div></li>)}
-    </ol>
-  );
-}
-

@@ -81,7 +81,7 @@ export default function WhatsApp() {
 
   return (
     <>
-      <RecordHead title={t("record.whatsapp")} sub={t("wa.sub")} />
+      <RecordHead title={t("record.whatsapp")} />
       <Note kind="demo">{t("wa.label")}</Note>
       <div className="grid2" style={{ alignItems: "start" }}>
         <div className="stack">
