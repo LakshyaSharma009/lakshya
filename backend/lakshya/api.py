@@ -296,7 +296,8 @@ def health():
 def auth_info():
     demo = svc().demo
     default = staff_pin() == config.DEFAULT_STAFF_PIN
-    return {"demo": demo, "pin_hint": config.DEFAULT_STAFF_PIN if (demo and default) else None}
+    return {"demo": demo, "pin_hint": config.DEFAULT_STAFF_PIN if (demo and default) else None,
+            "fpo": svc().settings.get("fpo_name")}
 
 
 @app.post("/api/auth/check")

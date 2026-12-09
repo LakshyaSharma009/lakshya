@@ -1,11 +1,11 @@
 // Simulated WhatsApp: what members would send, and the replies Lakshya would give. Not connected to WhatsApp.
 import { useEffect, useRef, useState } from "react";
-import { MapPin, Send } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { useApp } from "../../App.jsx";
 import { MemberSearch } from "../../components.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, fmtDate, useQuery } from "../../lib.js";
-import { Button, IconButton, Loadable, Note, SkeletonBlock, errorText } from "../../ui.jsx";
+import { Button, Loadable, SkeletonBlock, errorText } from "../../ui.jsx";
 import { RecordHead } from "../Record.jsx";
 import { changedData } from "./Sowing.jsx";
 
@@ -81,59 +81,54 @@ export default function WhatsApp() {
 
   return (
     <>
-      <RecordHead title={t("record.whatsapp")} />
-      <Note kind="demo">{t("wa.label")}</Note>
-      <div className="grid2" style={{ alignItems: "start" }}>
-        <div className="stack">
-          <MemberSearch value={member} onChange={setMember} inputRef={searchRef} label={t("wa.member")} />
-          <div className="card stack-sm">
-            <span className="label" style={{ fontWeight: 600 }}>{t("wa.examples")}</span>
-            <div className="row wrap">
-              {[...EXAMPLES[lang], ...(lang === "kn" ? [] : EXAMPLES.kn.slice(0, 1))].map((x) => (
-                <Button key={x} onClick={() => send(x)} disabled={!member || pending}>{x}</Button>
-              ))}
-            </div>
+      <RecordHead title={t("record.whatsapp")} sub={t("wa.sub")} />
+      <p className="sim-pill">{t("wa.label")}</p>
+      <section className="form-box" aria-labelledby="try-h">
+        <div className="row between wrap" style={{ alignItems: "flex-end", gap: 12 }}>
+          <h2 id="try-h" className="h-serif h2">{t("wa.try")}</h2>
+          <div style={{ width: "min(360px, 100%)" }}>
+            <MemberSearch value={member} onChange={setMember} inputRef={searchRef} label={t("wa.sendAs")} />
           </div>
         </div>
-        <div className="phone" aria-label={t("wa.phoneLabel")} role="region">
-          <div className="phone-screen">
-            <div className="wa-head">
-              <span className="wa-avatar" aria-hidden="true">FPO</span>
-              <div><b>{meta.fpo}</b><div style={{ fontSize: 13 }}>{t("wa.simulated")}</div></div>
-            </div>
-            <div className="wa-body" ref={body} aria-live="polite">
-              {msgs.length === 0 && <div className="bubble bot">{t("wa.start")}</div>}
-              {msgs.map((m) => (
-                m.from === "sys"
-                  ? <div key={m.id} className="small" style={{ alignSelf: "center", background: "#fff8e6", padding: "4px 10px", borderRadius: 8, color: "#4a3b10" }}>{m.text}</div>
-                  : <div key={m.id} className={`bubble ${m.from}`}>{m.text}{m.note && <><br /><i className="small">{m.note}</i></>}<span className="meta">{m.time}</span></div>
-              ))}
-              {pending && <div className="bubble bot" aria-label={t("common.saving")}>...</div>}
-            </div>
-            <form className="wa-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
-              <IconButton label={t("wa.shareLocation")} onClick={shareLocation} disabled={!member || pending}><MapPin size={20} /></IconButton>
-              <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("wa.placeholder")}
-                aria-label={t("wa.message")} disabled={!member} />
-              <button type="submit" className="wa-send" aria-label={t("wa.send")} disabled={!member || pending || !text.trim()}><Send size={18} /></button>
-            </form>
-          </div>
+        <div className="wa-chat" ref={body} aria-live="polite">
+          {msgs.length === 0 && <p className="muted" style={{ margin: "auto", textAlign: "center" }}>{t("wa.empty")}</p>}
+          {msgs.map((m) => (
+            m.from === "sys"
+              ? <div key={m.id} className="wa-sys">{m.text}</div>
+              : <div key={m.id} className={`bub ${m.from} rise`}>{m.text}{m.note && <><br /><i className="small">{m.note}</i></>}</div>
+          ))}
+          {pending && <div className="bub bot" aria-label={t("common.saving")}>...</div>}
         </div>
-      </div>
-      <section className="card" aria-labelledby="rec-h">
-        <h2 className="card-title" id="rec-h" style={{ marginBottom: 8 }}>{t("wa.recent")}</h2>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {[...EXAMPLES[lang], ...(lang === "kn" ? [] : EXAMPLES.kn.slice(0, 1))].map((x) => (
+            <button key={x} type="button" className="chip-btn" onClick={() => send(x)} disabled={!member || pending}>{x}</button>
+          ))}
+          <button type="button" className="chip-btn" onClick={shareLocation} disabled={!member || pending}><MapPin size={14} aria-hidden="true" /> {t("wa.shareLocation")}</button>
+        </div>
+        <form className="row" style={{ gap: 10, flexWrap: "nowrap" }} onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("wa.placeholder")}
+            aria-label={t("wa.message")} disabled={!member} />
+          <Button type="submit" variant="primary" disabled={!member || pending || !text.trim()}>{t("wa.send")}</Button>
+        </form>
+      </section>
+      <section className="form-box" aria-labelledby="rec-h">
+        <h2 className="h-serif h2" id="rec-h">{t("wa.recent")}</h2>
         <Loadable q={recent} skeleton={<SkeletonBlock lines={4} />}
-          empty={(xs) => xs.length === 0 && <p className="muted">{t("wa.noRecent")}</p>}>
+          empty={(xs) => xs.length === 0 && <p className="muted" style={{ margin: 0 }}>{t("wa.noRecent")}</p>}>
           {(xs) => (
-            <ul className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            <div>
               {xs.slice(0, 8).map((r) => (
-                <li key={r.id} className="list-item">
-                  <div className="grow"><span className="small muted">ID {r.member_id} · {r.created_at ? fmtDate(r.created_at.slice(0, 10)) : ""} · {t(`intent.${r.intent}`)}</span>
-                    <div>{r.text}</div></div>
-                </li>
+                <div key={r.id} className="lrow">
+                  <b style={{ flex: "0 0 170px" }}>{r.name || `#${r.member_id}`}</b>
+                  <span className="muted" style={{ flex: "1 1 240px" }}>"{r.text}"</span>
+                  <span className={`small ${r.intent === "unknown" ? "tone-clay" : "tone-good"}`} style={{ fontWeight: 600 }}>
+                    {t(`intent.${r.intent}`)}{r.created_at ? ` · ${fmtDate(r.created_at.slice(0, 10))}` : ""}</span>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </Loadable>
+        <p className="small muted" style={{ margin: 0 }}>{t("wa.unreadNote")}</p>
       </section>
     </>
   );

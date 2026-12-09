@@ -587,6 +587,10 @@ class Service:
                        "p_signed_met": float(led["p_all_met"])},
             "change": self.since_last_week(crop, grade_rule, lv["safe"], sim),
             "timeline": timeline, "low_confidence": sim.low_confidence,
+            # For the "a buyer is asking for" slider: the spread of outcomes (101 quantiles) and the tonnes signed
+            # contracts already take in safe terms, so chance(ask) = P(volume >= ask + committed_t).
+            "quantiles": np.round(np.quantile(x, np.linspace(0, 1, 101)), 2).tolist(),
+            "committed_t": float(max(0.0, lv["safe"] - led["headroom"][grade_rule]["safe"])),
             "few_seasons": self.models[sim.stage].few_seasons, "seasons_of_history": self.seasons_of_history(),
             "plots": int(len(sim.plots)), "area_acres": float(sim.plots["area_acres"].sum()),
             # For the price tile: the latest mandi price if one is observed, else the expected harvest price.
@@ -873,18 +877,21 @@ class Service:
     def contract_list(self, crop: str | None = None) -> dict:
         rows = self.contracts(crop)
         prog = self.contract_progress([c for c in rows if c["kind"] == "firm"])
-        p_met = {}
+        p_met, crops = {}, {}
         for cr in sorted({c["crop"] for c in rows}):
             try:
                 led = self.ledger(cr)
                 p_met.update({c["id"]: c["p_met"] for c in led["contracts"]})
+                signed = [c for c in rows if c["crop"] == cr and c["kind"] == "firm" and c["status"] == "signed"]
+                crops[cr] = {"p_signed_met": ledger(self.sim(cr), signed)["p_all_met"] if signed else 1.0,
+                             "p_all_met": led["p_all_met"]}
             except NoData:
                 pass
         for c in rows:
             c["window_start"], c["window_end"] = _iso(c["window_start"]), _iso(c["window_end"])
             c["delivered_t"] = prog.get(c["id"])
             c["p_met"] = p_met.get(c["id"])
-        return {"contracts": rows}
+        return {"contracts": rows, "crops": crops}
 
     def _validate_contract(self, data: dict) -> None:
         if data["crop"] not in self.crops:
@@ -1796,5 +1803,6 @@ class Service:
     def recent_reports(self, limit: int = 20) -> list[dict]:
         with self.Session() as s:
             rows = s.scalars(select(FieldReport).order_by(FieldReport.id.desc()).limit(limit)).all()
-            return [{"id": r.id, "member_id": r.member_id, "text": r.text, "intent": r.intent,
-                     "language": r.language, "created_at": _iso(r.created_at)} for r in rows]
+        names = self.tables["members"].set_index("member_id")["name"]
+        return [{"id": r.id, "member_id": r.member_id, "name": _s(names.get(r.member_id, "")) or None, "text": r.text,
+                 "intent": r.intent, "language": r.language, "created_at": _iso(r.created_at)} for r in rows]

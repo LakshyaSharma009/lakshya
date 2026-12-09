@@ -17,13 +17,18 @@ export default function Settings() {
       <RecordHead title={t("record.settings")} />
       <Loadable q={q} skeleton={<SkeletonBlock lines={8} h={28} />}>
         {(s) => (
-          <div className="stack">
+          <div className="stack" style={{ gap: 28 }}>
             <FpoCard s={s} />
             <CropsCard />
             <PricesCard s={s} />
             <DateCard s={s} />
             <SourcesCard s={s} />
             <ModelsCard s={s} reload={q.reload} />
+            <section className="form-box" aria-labelledby="ph-h">
+              <h2 id="ph-h" className="h-serif h2">{t("set.phone")}</h2>
+              <div className="row between wrap"><span>{t("set.signedIn")}</span>
+                <Button onClick={() => { setPin(""); window.dispatchEvent(new Event("lakshya:pin")); }}>{t("sh.signOutSub")}</Button></div>
+            </section>
           </div>
         )}
       </Loadable>
@@ -50,18 +55,13 @@ function FpoCard({ s }) {
     finally { setPending(false); }
   };
   return (
-    <form className="card form" onSubmit={save} noValidate aria-labelledby="fpo-h">
-      <h2 className="card-title" id="fpo-h">{t("set.fpo")}</h2>
+    <form className="form-box" onSubmit={save} noValidate aria-labelledby="fpo-h">
+      <h2 className="h-serif h2" id="fpo-h">{t("set.fpo")}</h2>
       <Field label={t("set.fpoName")} error={error}>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" style={{ maxWidth: 420 }} />
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" style={{ maxWidth: 520 }} />
       </Field>
-      <dl className="facts">
-        <div><dt>{t("set.season")}</dt><dd>{fmtLong(s.season_window[0])} – {fmtLong(s.season_window[1])}</dd></div>
-        <div><dt>{t("set.villages")}</dt><dd>{meta.villages.length}: {meta.villages.map((v) => v.name).join(", ")}</dd></div>
-      </dl>
       <div className="row wrap">
         <Button type="submit" variant="primary" pending={pending}>{t("set.saveFpo")}</Button>
-        <Button onClick={() => { setPin(""); window.location.assign("/"); }}>{t("set.signOut")}</Button>
       </div>
     </form>
   );
@@ -90,8 +90,8 @@ function PricesCard({ s }) {
     finally { setPending(false); }
   };
   return (
-    <form className="card form" onSubmit={save} noValidate aria-labelledby="price-h">
-      <h2 className="card-title" id="price-h">{t("set.prices")}</h2>
+    <form className="form-box" onSubmit={save} noValidate aria-labelledby="price-h">
+      <h2 className="h-serif h2" id="price-h">{t("set.prices")}</h2>
       <p className="help">{t("set.pricesHelp")}</p>
       <div className="fields-3">
         {meta.crops.map((c) => (
@@ -125,22 +125,28 @@ function DateCard({ s }) {
     finally { setPending(false); }
   };
   return (
-    <form className="card form" onSubmit={save} noValidate aria-labelledby="date-h">
-      <h2 className="card-title" id="date-h">{t("set.date")}</h2>
+    <form className="form-box" onSubmit={save} noValidate aria-labelledby="date-h">
+      <h2 className="h-serif h2" id="date-h">{t("set.date")}</h2>
       <p className="help">{s.demo_mode ? t("set.dateHelpDemo") : t("set.dateHelp")}</p>
       <Field label={t("set.today")} error={error}>
         <input className="input" type="date" value={day} min={s.season_window[0]} max={s.season_window[1]} onChange={(e) => setDay(e.target.value)} style={{ maxWidth: 260 }} />
       </Field>
-      <div className="fields-3">
-        {meta.crops.map((c) => (
-          <Field key={c.key} label={t("set.stageFor", { crop: cropName(meta, c.key, lang) })}
-            help={t("set.fromDate", { stage: t(`stage.${s.stages[c.key].derived}`) })}>
-            <select className="input" value={over[c.key] || "auto"} onChange={(e) => setOver((o) => ({ ...o, [c.key]: e.target.value }))}>
-              <option value="auto">{t("set.auto")}</option>
-              {["sowing", "mid", "preharvest"].map((st) => <option key={st} value={st}>{t(`stage.${st}`)}</option>)}
-            </select>
-          </Field>
-        ))}
+      <div>
+        {meta.crops.map((c) => {
+          const v = over[c.key] || "auto";
+          const nm = cropName(meta, c.key, lang);
+          return (
+            <div key={c.key} className="srow">
+              <div><b>{nm}</b><div className="help">{v === "auto" ? t("set.fromDate", { stage: t(`stage.${s.stages[c.key].derived}`).toLowerCase() }) : t("set.byHand", { crop: nm.toLowerCase() })}</div></div>
+              <div className="seg" role="radiogroup" aria-label={t("set.stageFor", { crop: nm })}>
+                {["auto", "sowing", "mid", "preharvest"].map((st) => (
+                  <button key={st} type="button" role="radio" aria-checked={v === st} onClick={() => setOver((o) => ({ ...o, [c.key]: st }))}>
+                    {st === "auto" ? t("set.auto") : t(`set.st.${st}`)}</button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </div>
       <div><Button type="submit" variant="primary" pending={pending}>{t("set.saveDate")}</Button></div>
     </form>
@@ -151,8 +157,8 @@ function SourcesCard({ s }) {
   const { t } = useT();
   const rows = [["rainfall", t("src.rain")], ["mandi_prices", t("src.prices")], ["satellite", t("src.sat")]];
   return (
-    <section className="card" aria-labelledby="src-h">
-      <h2 className="card-title" id="src-h" style={{ marginBottom: 10 }}>{t("set.sources")}</h2>
+    <section className="form-box" aria-labelledby="src-h">
+      <h2 className="h-serif h2" id="src-h" style={{ marginBottom: 10 }}>{t("set.sources")}</h2>
       <ul className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
         {rows.map(([k, label]) => {
           const d = s.data_sources[k] || { status: "simulated" };
@@ -176,6 +182,7 @@ function ModelsCard({ s, reload }) {
   const toast = useToast();
   const [job, setJob] = useState(s.job);
   const [closeOpen, setCloseOpen] = useState(false);
+  const [typed, setTyped] = useState("");
   const [closing, setClosing] = useState(false);
   const [closeError, setCloseError] = useState(null);
   const [closed, setClosed] = useState(null);
@@ -215,8 +222,9 @@ function ModelsCard({ s, reload }) {
   };
 
   return (
-    <section className="card stack" aria-labelledby="model-h">
-      <h2 className="card-title" id="model-h">{t("set.models")}</h2>
+    <>
+    <section className="form-box" aria-labelledby="model-h">
+      <h2 className="h-serif h2" id="model-h">{t("set.models")}</h2>
       <p className="small">{t("set.trained", { n: s.models.seasons.length, date: s.models.trained_at ? fmtLong(s.models.trained_at.slice(0, 10)) : "-" })}</p>
       <p className="help">{t("set.retrainHelp")}</p>
       {running && (
@@ -230,22 +238,29 @@ function ModelsCard({ s, reload }) {
       )}
       {job?.state === "failed" && <Note kind="risk" role="alert">{t("set.retrainFailed", { msg: job.error || "" })}</Note>}
       {closed && <Note kind="good" role="status">{t("set.closedNote", { year: closed.closed, next: closed.new_year, d: closed.from_deliveries, s: closed.from_simulation, n: closed.not_delivered })}</Note>}
-      <div className="row wrap">
-        <Button onClick={retrain} pending={running} disabled={running}>{running ? t("set.retraining") : t("set.retrain")}</Button>
-        <Button variant="danger" onClick={() => { setCloseError(null); setCloseOpen(true); }} disabled={running}>{t("set.close", { year: meta.year })}</Button>
-      </div>
+      <div><Button onClick={retrain} pending={running} disabled={running}>{running ? t("set.retraining") : t("set.retrain")}</Button></div>
+    </section>
+    <section className="form-box" aria-labelledby="cl-h" style={{ borderColor: "var(--clay-mark)" }}>
+      <h2 id="cl-h" className="h-serif h2" style={{ color: "var(--clay-strong)" }}>{t("set.close", { year: meta.year })}</h2>
+      <p style={{ margin: 0, maxWidth: "66ch" }}>{t("set.closeBody", { year: meta.year, next: meta.year + 1 })}</p>
+      {closed && <Note kind="good" role="status">{t("set.closedNote", { year: closed.closed, next: closed.new_year, d: closed.from_deliveries, s: closed.from_simulation, n: closed.not_delivered })}</Note>}
+      <div><Button variant="danger" onClick={() => { setCloseError(null); setTyped(""); setCloseOpen(true); }} disabled={running}>{t("set.closeShort")}</Button></div>
       <Dialog open={closeOpen} onClose={() => !closing && setCloseOpen(false)} title={t("set.closeTitle", { year: meta.year })}
         actions={<>
-          <Button onClick={() => setCloseOpen(false)} disabled={closing} data-autofocus>{t("common.cancel")}</Button>
-          <Button variant="danger" pending={closing} onClick={close}>{t("set.closeConfirm")}</Button>
+          <Button onClick={() => setCloseOpen(false)} disabled={closing}>{t("set.keepOpen")}</Button>
+          <Button variant="danger" pending={closing} disabled={typed.trim().toUpperCase() !== "CLOSE"} onClick={close}>{t("set.closeShort")}</Button>
         </>}>
         <div className="stack">
           <p>{t("set.closeBody", { year: meta.year, next: meta.year + 1 })}</p>
           {s.demo_mode && <p className="small muted">{t("set.closeDemo")}</p>}
+          <Field label={t("set.typeClose")}>
+            <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" data-autofocus />
+          </Field>
           {closeError && <div className="note risk" role="alert">{closeError}</div>}
         </div>
       </Dialog>
     </section>
+    </>
   );
 }
 

@@ -1,11 +1,10 @@
 // Record a delivery: fast, repetitive entry at the collection point. Optimistic save with Undo.
-import { useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { cropName, useApp } from "../../App.jsx";
 import { CropPicker, MemberSearch } from "../../components.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, fmtLong, inr, invalidate, mutateCache, newId, qs, t0, t1, useLocalState, useQuery, useReducedMotion } from "../../lib.js";
-import { Button, Details, Dialog, Field, FieldGroup, IconButton, Loadable, NumInput, Seg, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
+import { Button, Details, Dialog, Field, FieldGroup, NumInput, Seg, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
 import { RecordHead } from "../Record.jsx";
 
 const EMPTY = { member: null, crop: null, a: "", b: "", c: "", pay: null };
@@ -88,7 +87,7 @@ export default function Delivery() {
   const { meta } = useApp();
   const { t, lang } = useT();
   const toast = useToast();
-  const [point, setPoint] = useLocalState("lakshya.point", "Main collection point");
+  const [point, setPoint] = useLocalState("lakshya.point", "");
   const [f, setF] = useState(EMPTY);
   const [pay, setPay] = useState(NO_PAY);
   const [paying, setPaying] = useState(null);
@@ -195,88 +194,100 @@ export default function Delivery() {
     invalidate("/deliveries", "/contracts");
   };
 
+  const villages = useQuery("/villages");
+  useEffect(() => { if (!point && villages.data?.length) setPoint(villages.data[0].name); }, [villages.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plotText = (m) => (m.plots?.length
+    ? m.plots.map((p) => t("del.plotLine", { crop: cropName(meta, p.crop, lang).toLowerCase(), area: t1(p.area_acres) })).join(" · ")
+    : t("del.noPlotPick"));
+  const setKg = (k, v) => set(k)(v <= 0 ? "" : String(Math.round(v)));
+  const recent = today.data?.recent || [];
   return (
     <>
-      <RecordHead title={t("record.delivery")} />
-      <div className="grid2" style={{ alignItems: "start" }}>
-        <form className="card form" onSubmit={submit} noValidate aria-label={t("record.delivery")}>
-          <MemberSearch value={f.member} onChange={pickMember} inputRef={searchRef} autoFocus error={errors.member} />
-          {f.member && (
-            <div className="field">
-              <CropPicker block value={crop} onChange={set("crop")} options={cropOptions} />
-              {plots.length === 0 && <div className="help">{t("del.noPlot")}</div>}
-              {plot && <div className="help">{t("del.plot", { area: t1(plot.area_acres) })}</div>}
-              {errors.crop && <div className="err" role="alert">{errors.crop}</div>}
-            </div>
-          )}
-          <FieldGroup label={t("del.byGrade")}>
-            <div className="fields-3">
-              <Field label={t("del.kgA")} help={t("grade.A.short")} error={errors.a}><NumInput value={f.a} onChange={set("a")} affix="kg" /></Field>
-              <Field label={t("del.kgB")} help={t("grade.B.short")} error={errors.b}><NumInput value={f.b} onChange={set("b")} affix="kg" /></Field>
-              <Field label={t("del.kgC")} help={t("grade.C.short")} error={errors.c}><NumInput value={f.c} onChange={set("c")} affix="kg" /></Field>
-            </div>
-            <Details title={t("grade.what")}>
-              <dl className="grade-defs">
-                {["A", "B", "C"].map((g) => <div key={g}><dt>{t(`del.kg${g}`)}</dt><dd>{t(`grade.${g}.long`)}</dd></div>)}
-              </dl>
-              <p className="small muted" style={{ marginTop: 8 }}>{t("grade.rules")}</p>
-            </Details>
-          </FieldGroup>
-          {total > 0 && <p className="small" aria-live="polite">{t("del.total", { kg: t0(total) })}</p>}
-          {tooMuch && (
-            <div className="note demo" role="alert" ref={warnRef}>
-              {t("del.tooMuch", { kg: t0(total), area: t1(plot.area_acres), limit: t0(limit) })}
-              {warnAck && <> {t("del.tooMuchAgain")}</>}
-            </div>
-          )}
-          <Field label={t("del.date")} error={errors.day}>
-            <input className="input" type="date" value={day} max={meta.today} onChange={(e) => setDay(e.target.value || meta.today)} style={{ maxWidth: 260 }} />
-          </Field>
-          <PaymentFields value={pay} onChange={setPay} minDate={day} maxDate={meta.today} errors={errors.pay}
-            suggest={cm && kg[0] > 0 ? t("pay.suggest", { price: cm.fpo_price, amount: inr(kg[0] * cm.fpo_price, { compact: false }) }) : null} />
-          <Field label={t("del.point")} help={t("del.pointHelp")}>
-            <input className="input" value={point} onChange={(e) => setPoint(e.target.value)} autoComplete="off" />
-          </Field>
-          <div className="sticky-actions">
-            <Button type="submit" variant="primary block">{warnAck && tooMuch ? t("del.saveAnyway") : t("del.save")}</Button>
+      <RecordHead title={t("del.title")} sub={t("del.sub")} />
+      <form className="form-box" onSubmit={submit} noValidate aria-label={t("record.delivery")}>
+        <Field label={t("del.point")} help={t("del.pointHelp")} className="max-420">
+          <input className="input" list="del-points" value={point} onChange={(e) => setPoint(e.target.value)} autoComplete="off" />
+        </Field>
+        <datalist id="del-points">{(villages.data || []).map((v) => <option key={v.cluster_id} value={v.name} />)}</datalist>
+        <MemberSearch value={f.member} onChange={pickMember} inputRef={searchRef} autoFocus error={errors.member} detail={plotText} />
+        {f.member && (plots.length !== 1) && (
+          <div className="field max-420">
+            <CropPicker block value={crop} onChange={set("crop")} options={cropOptions} />
+            {errors.crop && <div className="err" role="alert">{errors.crop}</div>}
           </div>
-        </form>
-
-        <section className="card" aria-labelledby="today-h">
-          <h2 className="card-title" id="today-h">{day === meta.today ? t("del.today") : fmtLong(day)}</h2>
-          <Loadable q={today} skeleton={<SkeletonBlock lines={4} />}>
-            {(d) => (
-              <div className="stack">
-                <p style={{ fontSize: 18 }} aria-live="polite">
-                  {d.count === 0 ? t("del.none") : t("del.running", { t: t1(d.t), n: d.members })}
-                </p>
-                {d.recent.length > 0 && (
-                  <ul className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
-                    {d.recent.map((r) => (
-                      <li key={r.id} className="list-item" style={{ alignItems: "center" }}>
-                        <div className="grow">
-                          <b>{r.name}</b> <span className="small muted">{cropName(meta, r.crop, lang)}</span>
-                          <div className="small tnum">A {t0(r.kg_a)} · B {t0(r.kg_b)} · C {t0(r.kg_c)} kg</div>
-                          <div className="small">
-                            {r.payment_date
-                              ? <span className="chip st-ok">{r.payment_amount != null ? t("pay.paidAmt", { amount: inr(r.payment_amount, { compact: false }) }) : t("pay.paid")}{r.payment_method ? ` · ${r.payment_method === "upi" ? "UPI" : t(`pay.${r.payment_method}`)}` : ""}</span>
-                              : <span className="chip st-check">{t("pay.notYet")}</span>}
-                          </div>
-                        </div>
-                        {!r.payment_date && !String(r.id).startsWith("pending") && (
-                          <Button variant="ghost" onClick={() => setPaying({ ...r, date: day })}>{t("pay.record")}</Button>
-                        )}
-                        {String(r.id).startsWith("pending") ? <span className="updating"><span className="spinner" aria-hidden="true" />{t("common.saving")}</span>
-                          : <IconButton label={t("del.removeLabel", { name: r.name })} onClick={() => remove(r)}><Trash2 size={18} /></IconButton>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+        )}
+        <fieldset className="kg-set" style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+          <legend style={{ fontWeight: 600, marginBottom: 10 }}>{t("del.byGrade")}</legend>
+          {["a", "b", "c"].map((k) => {
+            const G = k.toUpperCase();
+            return (
+              <div key={k} className="kg-row">
+                <label htmlFor={`kg-${k}`}>{t(`del.kg${G}`)}<span className="help">{t(`grade.${G}.short`)}</span></label>
+                <div className="kg-step">
+                  <Button aria-label={t("del.less", { g: t(`del.kg${G}`) })} onClick={() => setKg(k, (num(f[k]) || 0) - 10)}>−</Button>
+                  <div className="kg-in">
+                    <input id={`kg-${k}`} className="input tnum" inputMode="numeric" autoComplete="off" value={f[k]} placeholder="0"
+                      aria-invalid={!!errors[k]} onChange={(e) => set(k)(e.target.value.replace(/[^\d.]/g, ""))} />
+                    <span aria-hidden="true">kg</span>
+                  </div>
+                  <Button aria-label={t("del.more", { g: t(`del.kg${G}`) })} onClick={() => setKg(k, (num(f[k]) || 0) + 10)}>+</Button>
+                </div>
               </div>
-            )}
-          </Loadable>
-        </section>
-      </div>
+            );
+          })}
+          <div className="kg-total"><span>{t("del.totalLabel")}</span><b className="tnum">{t0(total)} kg</b></div>
+          <Details title={t("grade.what")}>
+            <dl className="grade-defs">
+              {["A", "B", "C"].map((g) => <div key={g}><dt>{t(`del.kg${g}`)}</dt><dd>{t(`grade.${g}.long`)}</dd></div>)}
+            </dl>
+            <p className="small muted" style={{ marginTop: 8 }}>{t("grade.rules")}</p>
+          </Details>
+        </fieldset>
+        {(errors.a || errors.b || errors.c) && <p role="alert" style={{ margin: 0, color: "var(--clay-text)" }}>{errors.a || errors.b || errors.c}</p>}
+        {tooMuch && warnAck && (
+          <div className="warn-box" role="alert" ref={warnRef}>
+            {t("del.tooMuch", { kg: t0(total), area: t1(plot.area_acres), limit: t0(limit) })} {t("del.tooMuchAgain")}
+          </div>
+        )}
+        <Details title={day === meta.today && !pay.paid ? t("del.morePay") : t("del.morePaySet", { date: fmtLong(day), pay: pay.paid ? t("pay.paid") : t("pay.notYet") })}>
+          <div className="stack">
+            <Field label={t("del.date")} error={errors.day}>
+              <input className="input" type="date" value={day} max={meta.today} onChange={(e) => setDay(e.target.value || meta.today)} style={{ maxWidth: 260 }} />
+            </Field>
+            <PaymentFields value={pay} onChange={setPay} minDate={day} maxDate={meta.today} errors={errors.pay}
+              suggest={cm && kg[0] > 0 ? t("pay.suggest", { price: cm.fpo_price, amount: inr(kg[0] * cm.fpo_price, { compact: false }) }) : null} />
+          </div>
+        </Details>
+        <Button type="submit" variant="primary big">{warnAck && tooMuch ? t("del.saveAnyway") : t("del.save")}</Button>
+      </form>
+
+      <section className="form-box" aria-labelledby="today-h">
+        <div className="row between wrap" style={{ alignItems: "baseline" }}>
+          <h2 id="today-h" className="h-serif h2">{day === meta.today ? t("del.todayAt", { point: point || t("del.thisPoint") }) : t("del.dayAt", { date: fmtLong(day), point: point || t("del.thisPoint") })}</h2>
+          {today.data && today.data.count > 0 && <b aria-live="polite">{t("del.running", { t: t1(today.data.t), n: today.data.members })}</b>}
+        </div>
+        {!today.data ? <SkeletonBlock lines={3} /> : recent.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t("del.noneYet")}</p> : (
+          <ul className="day-list">
+            {recent.map((r) => {
+              const pending = String(r.id).startsWith("pending");
+              const parts = [["A", r.kg_a], ["B", r.kg_b], ["C", r.kg_c]].filter(([, v]) => v > 0).map(([g, v]) => `${t(`del.kg${g}`)} ${t0(v)} kg`);
+              return (
+                <li key={r.id} className="rise">
+                  <div style={{ flex: "1 1 260px" }}>
+                    <b>{r.name}</b> <span className="muted">· {cropName(meta, r.crop, lang)}</span>
+                    <div className="small muted">{parts.join(", ")}</div>
+                  </div>
+                  {pending ? <span className="pill-wait">{t("common.saving")}</span>
+                    : r.payment_date ? <span className="sev-pill low">{r.payment_amount != null ? t("pay.paidAmt", { amount: inr(r.payment_amount, { compact: false }) }) : t("pay.paid")}</span>
+                    : <Button variant="ghost" onClick={() => setPaying({ ...r, date: day })}>{t("pay.record")}</Button>}
+                  <b className="tnum" style={{ minWidth: 80, textAlign: "right" }}>{t0(r.kg_a + r.kg_b + r.kg_c)} kg</b>
+                  {!pending && <Button variant="ghost" aria-label={t("del.removeLabel", { name: r.name })} onClick={() => remove(r)}>{t("ct.remove")}</Button>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
       {paying && <RecordPayment row={paying} onClose={() => setPaying(null)} />}
     </>
   );

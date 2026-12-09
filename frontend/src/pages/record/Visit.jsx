@@ -4,7 +4,7 @@ import { Camera, X } from "lucide-react";
 import { cropName, useApp, useRouter } from "../../App.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, qs, resizeImage, t1, useQuery } from "../../lib.js";
-import { Button, Empty, Field, FieldGroup, IconButton, Loadable, NumInput, Seg, Sheet, Skeleton, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
+import { Button, Details, Field, FieldGroup, IconButton, Loadable, NumInput, Skeleton, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
 import { RecordHead } from "../Record.jsx";
 import { changedData } from "./Sowing.jsx";
 
@@ -18,44 +18,63 @@ export default function Visit() {
   const q = useQuery(`/visits${qs({ crop })}`);
   const [plot, setPlot] = useState(null);
   const name = cropName(meta, crop, lang);
+  const xs = q.data || [];
+  const done = xs.filter((v) => v.visited).length;
   return (
     <>
-      <RecordHead title={t("record.visit")} />
-      <Field label={t("common.crop")}>
-        <select className="input" value={crop} onChange={(e) => setCrop(e.target.value)} style={{ maxWidth: 360 }}>
-          {meta.crops.filter((c) => c.plots > 0 || c.key === crop).map((c) => (
-            <option key={c.key} value={c.key}>{cropName(meta, c.key, lang)}</option>
-          ))}
-        </select>
-      </Field>
-      <section className="card" aria-labelledby="next-h">
-        <h2 className="card-title" id="next-h">{t("visit.next")}</h2>
-        <p className="small muted" style={{ marginBottom: 8 }}>{t("visit.nextSub")}</p>
+      <RecordHead title={t("visit.title")} sub={t("visit.sub")} right={
+        <Field label={t("common.crop")} className="w-220">
+          <select className="input" value={crop} onChange={(e) => { setCrop(e.target.value); setPlot(null); }}>
+            {meta.crops.filter((c) => c.plots > 0 || c.key === crop).map((c) => (
+              <option key={c.key} value={c.key}>{cropName(meta, c.key, lang)}</option>
+            ))}
+          </select>
+        </Field>
+      } />
+      {plot && (
+        <section className="form-box rise" aria-labelledby="f-h" style={{ borderColor: "var(--forest-600)" }}>
+          <div className="row between wrap" style={{ alignItems: "baseline" }}>
+            <h2 id="f-h" className="h-serif h2b">{t("visit.formTitle", { name: plot.name })}</h2>
+            <span className="muted">{t("visit.plotLine", { v: plot.village, a: t1(plot.area_acres), crop: name.toLowerCase() })}</span>
+          </div>
+          <VisitForm key={plot.planting_id} plot={plot} onDone={() => setPlot(null)} />
+        </section>
+      )}
+      <section className="form-box" aria-labelledby="next-h">
+        <div className="row between wrap" style={{ alignItems: "baseline" }}>
+          <h2 className="h-serif h2" id="next-h">{t("visit.next")}</h2>
+          {xs.length > 0 && <span className="muted">{t("visit.progress", { n: done, total: xs.length })}</span>}
+        </div>
         {q.error?.code === "no_data" && !q.data ? (
-          <Empty title={t("home.noRecords", { crop: name.toLowerCase() })}>{t("home.noRecordsBody")}</Empty>
+          <p className="good-box">{t("visit.noSowing", { crop: name.toLowerCase() })}</p>
         ) : (
           <Loadable q={q} skeleton={<SkeletonBlock lines={6} h={26} />}
-            empty={(xs) => xs.length === 0 && <Empty title={t("visit.none", { crop: name.toLowerCase() })} />}>
-            {(xs) => (
-              <ol className="list" style={{ margin: 0, padding: 0, listStyle: "none" }}>
-                {xs.map((v) => (
-                  <li key={v.planting_id} className="list-item" style={{ alignItems: "center", flexWrap: "wrap" }}>
-                    <div className="grow" style={{ minWidth: 200 }}>
-                      <b>{v.name}</b> <span className="small muted">{v.village} · {t("visit.acres", { a: t1(v.area_acres) })}</span>
-                      <div className="small">{v.reasons.map((r) => t(`reason.${r}`)).join(". ")}.</div>
-                    </div>
-                    {v.visited && <span className="chip st-ok">{t("visit.visited")}</span>}
-                    <Button onClick={() => setPlot(v)}>{t("visit.record")}</Button>
-                  </li>
-                ))}
-              </ol>
+            empty={(d) => d.length === 0 && <p className="good-box">{t("visit.noSowing", { crop: name.toLowerCase() })}</p>}>
+            {(d) => (
+              <>
+                {done === d.length && <p className="good-box">{t("visit.allDone")}</p>}
+                <ol className="visit-list">
+                  {d.map((v, i) => (
+                    <li key={v.planting_id} className="visit-row">
+                      <span className="visit-rank" aria-hidden="true">{i + 1}</span>
+                      <div className="visit-who"><b style={{ fontSize: 17 }}>{v.name}</b><span className="muted">{v.village} · {t("visit.acres", { a: t1(v.area_acres) })}</span></div>
+                      <div className="visit-act">
+                        {v.visited ? <span className="visit-done">✓ {t("visit.visited")}</span>
+                          : <Button onClick={() => { setPlot(v); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{t("visit.record")}</Button>}
+                      </div>
+                      <div className="visit-tags">
+                        <span className="small muted">{t("visit.offBy", { t: t1(v.spread_t) })}</span>
+                        {v.reasons.filter((r) => r !== "wide_range").map((r) => <span key={r} className="tag">{t(`tag.${r}`)}</span>)}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <p className="small muted" style={{ margin: 0 }}>{t("visit.offByNote")}</p>
+              </>
             )}
           </Loadable>
         )}
       </section>
-      <Sheet open={!!plot} onClose={() => setPlot(null)} title={plot ? t("visit.formTitle", { name: plot.name }) : ""}>
-        {plot && <VisitForm plot={plot} onDone={() => setPlot(null)} />}
-      </Sheet>
     </>
   );
 }
@@ -113,7 +132,6 @@ function VisitForm({ plot, onDone }) {
 
   return (
     <form className="form" onSubmit={submit} noValidate>
-      <p className="muted">{plot.village} · {t("visit.acres", { a: t1(plot.area_acres) })}</p>
       <FieldGroup label={t("visit.condition")} error={errors.score}>
         <div className="scale" role="radiogroup" aria-label={t("visit.condition")}>
           {Array.from({ length: 11 }, (_, i) => (
@@ -126,12 +144,13 @@ function VisitForm({ plot, onDone }) {
           ))}
         </div>
         <div className="scale-labels" aria-hidden="true"><span>{t("visit.lost")}</span><span>{t("visit.average")}</span><span>{t("visit.excellent")}</span></div>
+        {score != null && <span style={{ fontWeight: 600, color: "var(--forest-700)" }}>{score}: {t(`visit.word.${score}`)}</span>}
       </FieldGroup>
-      <Field label={t("visit.share")} help={t("visit.shareHelp")} error={errors.share}>
-        <NumInput value={share} onChange={setShare} affix="%" />
+      <Field label={t("visit.share")} help={t("visit.shareHelp")} error={errors.share} className="max-260">
+        <div style={{ width: 140 }}><NumInput value={share} onChange={setShare} affix="%" placeholder="60" /></div>
       </Field>
-      <Field label={t("visit.notes")} help={t("common.optional")}>
-        <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />
+      <Field label={t("visit.notes")}>
+        <textarea className="input" rows={3} value={notes} placeholder={t("visit.notesPh")} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />
       </Field>
       <FieldGroup label={t("visit.photo")} help={t("visit.photoHelp")} error={errors.photo}>
         {photo ? (
@@ -146,8 +165,7 @@ function VisitForm({ plot, onDone }) {
           </label>
         )}
       </FieldGroup>
-      <section className="card stack-sm" aria-labelledby="ndvi-h">
-        <h3 className="section-title" id="ndvi-h">{t("ndvi.title")}</h3>
+      <Details title={t("ndvi.title")}>
         <Loadable q={ndvi} skeleton={<Skeleton h={200} />}
           empty={(d) => d.points.length === 0 && <p className="muted small">{t("ndvi.none")}</p>}>
           {(d) => (
@@ -157,11 +175,11 @@ function VisitForm({ plot, onDone }) {
             </>
           )}
         </Loadable>
-      </section>
+      </Details>
       {error && <div className="note risk" role="alert">{error}</div>}
-      <div className="sticky-actions" style={{ background: "linear-gradient(to top, var(--paper) 80%, rgba(246,242,232,0))" }}>
-        <Button onClick={onDone} disabled={pending}>{t("common.cancel")}</Button>
-        <Button type="submit" variant="primary" pending={pending}>{t("visit.save")}</Button>
+      <div className="row wrap">
+        <Button type="submit" variant="primary big" pending={pending}>{t("visit.save")}</Button>
+        <Button className="big" onClick={onDone} disabled={pending}>{t("common.cancel")}</Button>
       </div>
     </form>
   );

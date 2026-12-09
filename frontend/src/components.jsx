@@ -239,7 +239,7 @@ export function CropField({ value, onChange, suggest = [], error, allowRequest =
 }
 
 /** Type-ahead member search by name, village or phone. Arrow keys move, Enter picks. */
-export function MemberSearch({ value, onChange, inputRef, label, autoFocus = false, error }) {
+export function MemberSearch({ value, onChange, inputRef, label, autoFocus = false, error, detail }) {
   const { t } = useT();
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -251,17 +251,12 @@ export function MemberSearch({ value, onChange, inputRef, label, autoFocus = fal
   useEffect(() => setActive(0), [q]);
   if (value) {
     return (
-      <div className="field">
-        <span className="label">{label || t("member.label")}</span>
-        <div className="picked">
-          <div>
-            <b>{value.name}</b>
-            <div className="small muted">{value.village}{value.phone_last4 ? ` · ${t("member.phoneEnds", { d: value.phone_last4 })}` : ""} · ID {value.member_id}</div>
-          </div>
-          <IconButton label={t("member.change")} onClick={() => { onChange(null); setText(""); setTimeout(() => inputRef?.current?.focus(), 0); }}>
-            <X size={20} />
-          </IconButton>
+      <div className="picked-card rise">
+        <div className="grow" style={{ minWidth: 0 }}>
+          <b style={{ fontSize: 17 }}>{value.name}</b> <span className="muted">· {value.village} · #{value.member_id}</span>
+          {detail && <div className="small" style={{ color: "var(--forest-700)", marginTop: 2 }}>{detail(value)}</div>}
         </div>
+        <Button onClick={() => { onChange(null); setText(""); setTimeout(() => inputRef?.current?.focus(), 0); }}>{t("member.change")}</Button>
       </div>
     );
   }
@@ -288,7 +283,8 @@ export function MemberSearch({ value, onChange, inputRef, label, autoFocus = fal
                 {list.map((m, i) => (
                   <li key={m.member_id} id={`${id}-o${i}`} role="option" aria-selected={i === active}
                     onMouseDown={(e) => e.preventDefault()} onClick={() => pick(m)}>
-                    <b>{m.name}</b> <span className="small muted">{m.village}{m.phone_last4 ? ` · ${m.phone_last4}` : ""} · ID {m.member_id}</span>
+                    <b>{m.name}</b> <span className="muted">· {m.village} · #{m.member_id}</span>
+                    {detail && <div className="small muted">{detail(m)}</div>}
                   </li>
                 ))}
               </ul>

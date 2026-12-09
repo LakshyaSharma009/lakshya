@@ -1,173 +1,153 @@
-// Buyer requests: every contract with its status, and the way into the guided new-request flow.
+// Promised to buyers (design "Option A"): every contract, grouped by crop, with how sure each one is and what has
+// been delivered against it. Proposed contracts can be signed (after the board signs) or removed, with undo.
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
 import { Link, cropName, useApp } from "../App.jsx";
-import { CropTabs } from "../components.jsx";
 import { useT } from "../i18n.jsx";
-import { api, clearPostCache, fmtDate, invalidate, mutateCache, of10, pct, qs, t0, t1, useQuery } from "../lib.js";
-import { Button, Dialog, Empty, Field, IconButton, Loadable, SkeletonBlock, Stat, errorText, useToast } from "../ui.jsx";
+import { api, clearPostCache, fmtDate, inr, invalidate, mutateCache, t0, t1, useQuery } from "../lib.js";
+import { Button, Dialog, errorText, useToast } from "../ui.jsx";
+import { seasonsText } from "./Home.jsx";
 
-const statusOf = (c) => (c.kind === "optional" ? "optional" : c.status);
-const SORTS = {
-  window: (a, b) => (a.window_start || "0000").localeCompare(b.window_start || "0000") || (a.window_end || "9999").localeCompare(b.window_end || "9999"),
-  tonnes: (a, b) => b.volume_t - a.volume_t,
-  buyer: (a, b) => a.buyer.localeCompare(b.buyer),
-  price: (a, b) => b.price_per_kg - a.price_per_kg,
-};
-function sortContracts(xs, sort, status) {
-  return xs.filter((c) => !status || statusOf(c) === status).sort(SORTS[sort] || SORTS.window);
+const FIELDS = ["buyer", "crop", "grade_rule", "window_start", "window_end", "volume_t", "kind", "price_per_kg", "penalty_per_tonne",
+  "distress_price_per_kg", "request_id"];
+
+function detail(t, c) {
+  const win = c.window_start && c.window_end ? t("pr.window", { a: fmtDate(c.window_start), b: fmtDate(c.window_end) }) : t("pr.whole");
+  const pen = c.kind === "optional" || !c.penalty_per_tonne ? t("ct.noPenalty") : t("ct.penalty", { inr: inr(c.penalty_per_tonne, { compact: false }) });
+  return [`${t0(c.volume_t)} t${c.kind === "optional" ? ` ${t("pr.optional")}` : ""}`, c.grade_rule === "A" ? t("grade.A") : t("grade.AB"),
+    win, `₹${t1(c.price_per_kg)}/kg`, pen].join(" · ");
 }
 
 export default function Requests() {
-  const { meta, crop } = useApp();
+  const { meta } = useApp();
   const { t, lang } = useT();
-  const path = `/contracts${qs({ crop })}`;
-  const q = useQuery(path);
-  const led = useQuery(`/ledger${qs({ crop })}`);
   const toast = useToast();
-  const [confirm, setConfirm] = useState(null); // { kind: "sign" | "delete", c }
+  const path = "/contracts";
+  const q = useQuery(path);
+  const [crop, setCrop] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [confirm, setConfirm] = useState(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(null);
-  const [sort, setSort] = useState("window");
-  const [status, setStatus] = useState("");
-  const name = cropName(meta, crop, lang);
-
   const refresh = () => { clearPostCache(); invalidate("/contracts", "/ledger", "/home", "/alerts", "/crops"); };
 
-  const act = async () => {
-    const { kind, c } = confirm;
-    setPending(true); setError(null);
+  const sign = async () => {
+    setPending(true);
     try {
-      if (kind === "sign") {
-        await api(`/contracts/${c.id}/sign`, { method: "POST" });
-        mutateCache(path, (d) => ({ contracts: d.contracts.map((x) => (x.id === c.id ? { ...x, status: "signed" } : x)) }));
-        toast(t("req.signedToast", { buyer: c.buyer }));
-      } else {
-        await api(`/contracts/${c.id}`, { method: "DELETE" });
-        mutateCache(path, (d) => ({ contracts: d.contracts.filter((x) => x.id !== c.id) }));
-        toast(t("req.deletedToast", { buyer: c.buyer }), { undo: () => restore(c) });
-      }
+      await api(`/contracts/${confirm.id}/sign`, { method: "POST" });
+      mutateCache(path, (d) => ({ ...d, contracts: d.contracts.map((x) => (x.id === confirm.id ? { ...x, status: "signed" } : x)) }));
+      toast(t("ct.signedToast", { buyer: confirm.buyer }));
       setConfirm(null);
       refresh();
-    } catch (e) {
-      setError(errorText(t, e));
-    } finally { setPending(false); }
+    } catch (e) { toast(errorText(t, e), { kind: "error" }); } finally { setPending(false); }
   };
-
-  const restore = async (c) => {
+  const remove = async (c) => {
     try {
-      const body = Object.fromEntries(Object.entries(c).filter(([k]) => ["buyer", "crop", "grade_rule", "window_start", "window_end", "volume_t", "kind",
-        "price_per_kg", "penalty_per_tonne", "distress_price_per_kg"].includes(k)));
-      const r = await api("/contracts", { method: "POST", body });
-      // Undo puts back exactly what the staff member deleted, including a signature the board had already given.
-      if (c.status === "signed") await api(`/contracts/${r.id}/sign`, { method: "POST" });
-      toast(t(c.status === "signed" ? "req.restoredSigned" : "req.restored", { buyer: c.buyer }));
+      await api(`/contracts/${c.id}`, { method: "DELETE" });
+      mutateCache(path, (d) => ({ ...d, contracts: d.contracts.filter((x) => x.id !== c.id) }));
+      toast(t("ct.removed", { buyer: c.buyer }), { undo: () => restore(c) });
       refresh();
     } catch (e) { toast(errorText(t, e), { kind: "error" }); }
   };
+  const restore = async (c) => {
+    try {
+      const body = Object.fromEntries(Object.entries(c).filter(([k, v]) => FIELDS.includes(k) && v != null));
+      await api("/contracts", { method: "POST", body: { ...body, request_id: null } });
+      toast(t("ct.restored"));
+      refresh();
+    } catch (e) { toast(errorText(t, e), { kind: "error" }); }
+  };
+
+  const all = q.data?.contracts || [];
+  const shown = all.filter((c) => (crop === "all" || c.crop === crop) && (status === "all" || c.status === status));
+  const groups = meta.crops.map((cr) => {
+    const rows = shown.filter((c) => c.crop === cr.key);
+    if (!rows.length) return null;
+    const mine = all.filter((c) => c.crop === cr.key && c.kind === "firm");
+    const signed = mine.filter((c) => c.status === "signed").reduce((s, c) => s + c.volume_t, 0);
+    const prop = mine.filter((c) => c.status !== "signed").reduce((s, c) => s + c.volume_t, 0);
+    return { key: cr.key, rows, signed, prop, p: q.data.crops?.[cr.key]?.p_signed_met };
+  }).filter(Boolean);
+  const name = (k) => cropName(meta, k, lang);
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">{t("req.title")}</h1>
+          <h1 className="h-serif h1 big">{t("sh.promised")}</h1>
+          <p className="muted" style={{ margin: "6px 0 0" }}>{t("ct.sub")}</p>
         </div>
-        <Link to={`/requests/new${qs({ crop })}`} className="btn primary"><Plus size={18} aria-hidden="true" />{t("req.new")}</Link>
+        <Link to="/" className="btn primary">{t("ct.asking")}</Link>
       </div>
-      <CropTabs />
-      {led.data && led.data.contracts.length > 0 && (
-        <div className="stat-row">
-          <Stat label={t("req.statCommitted")} value={`${t0(led.data.total_committed_t)} t`} />
-          <Stat label={t("req.statAllMet")} value={pct(led.data.p_all_met)} tone={led.data.p_all_met < 0.7 ? "risk" : "good"} />
+      <div className="row wrap" style={{ gap: "12px 20px" }}>
+        <label className="row" style={{ fontWeight: 600 }}>{t("ct.crop")}
+          <select className="input" style={{ width: "auto" }} value={crop} onChange={(e) => setCrop(e.target.value)}>
+            <option value="all">{t("ct.allCrops")}</option>
+            {meta.crops.map((c) => <option key={c.key} value={c.key}>{name(c.key)}</option>)}
+          </select>
+        </label>
+        <div className="seg" role="group" aria-label={t("ct.status")}>
+          {["all", "proposed", "signed"].map((k) => (
+            <button key={k} type="button" aria-pressed={status === k} onClick={() => setStatus(k)}>{t(`ct.st.${k}`)}</button>
+          ))}
         </div>
-      )}
-      <div className="filters">
-        <Field label={t("req.status")}>
-          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">{t("filter.all")}</option>
-            {["signed", "proposed", "optional"].map((k) => <option key={k} value={k}>{t(`status.${k}`)}</option>)}
-          </select>
-        </Field>
-        <Field label={t("filter.sort")}>
-          <select className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
-            {["window", "tonnes", "buyer", "price"].map((k) => <option key={k} value={k}>{t(`req.sort.${k}`)}</option>)}
-          </select>
-        </Field>
       </div>
-      <Loadable q={q} skeleton={<SkeletonBlock lines={5} h={28} />}
-        empty={(d) => d.contracts.length === 0 && (
-          <Empty title={t("req.empty", { crop: name.toLowerCase() })}
-            action={<Link to={`/requests/new${qs({ crop })}`} className="btn primary">{t("req.new")}</Link>}>
-            {t("req.emptyBody")}
-          </Empty>
-        )}>
-        {(d) => (
-          <div className="card flush">
-            <div className="table-wrap">
-              <table className="table stacked">
-                <caption className="sr-only">{t("req.caption", { crop: name })}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">{t("req.buyer")}</th>
-                    <th scope="col">{t("req.status")}</th>
-                    <th scope="col" className="r">{t("req.tonnes")}</th>
-                    <th scope="col">{t("req.window")}</th>
-                    <th scope="col">{t("req.met")}</th>
-                    <th scope="col" className="r">{t("req.delivered")}</th>
-                    <th scope="col"><span className="sr-only">{t("req.actions")}</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortContracts(d.contracts, sort, status).map((c) => (
-                    <tr key={c.id}>
-                      <td className="stack-head">
-                        <b>{c.buyer}</b>
-                        <div className="tiny muted">{c.grade_rule === "A" ? t("grade.Aonly") : t("grade.AB")} · ₹{t1(c.price_per_kg)} {t("common.perKg")}</div>
-                      </td>
-                      <td data-label={t("req.status")}><span className={`chip ${c.kind === "optional" ? "optional" : c.status}`}>
-                        {c.kind === "optional" ? t("status.optional") : t(`status.${c.status}`)}</span></td>
-                      <td className="r tnum" data-label={t("req.tonnes")}>{t0(c.volume_t)} t</td>
-                      <td className="nw" data-label={t("req.window")}>{c.window_start || c.window_end
-                        ? t("common.range", { a: c.window_start ? fmtDate(c.window_start) : t("req.anyStart"), b: c.window_end ? fmtDate(c.window_end) : t("req.anyEnd") })
-                        : t("req.wholeSeason")}</td>
-                      <td data-label={t("req.met")}>{c.kind === "optional" ? <span className="muted">{t("req.noPenalty")}</span>
-                        : c.p_met == null ? "-" : t("req.metX", { n: of10(c.p_met) })}</td>
-                      <td className="r tnum" data-label={t("req.delivered")}>{c.kind === "optional" || c.delivered_t == null ? "-" : `${t1(c.delivered_t)} / ${t0(c.volume_t)} t`}</td>
-                      <td className="stack-actions">
-                        <div className="row" style={{ justifyContent: "flex-end" }}>
-                          {c.status !== "signed" && (
-                            <Button onClick={() => { setError(null); setConfirm({ kind: "sign", c }); }}>{t("req.markSigned")}</Button>
-                          )}
-                          <IconButton label={t("req.deleteLabel", { buyer: c.buyer })} onClick={() => { setError(null); setConfirm({ kind: "delete", c }); }}>
-                            <Trash2 size={18} />
-                          </IconButton>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </Loadable>
 
-      <Dialog open={!!confirm} onClose={() => !pending && setConfirm(null)}
-        title={confirm?.kind === "sign" ? t("req.signTitle") : t("req.deleteTitle")}
-        actions={<>
-          <Button onClick={() => setConfirm(null)} disabled={pending} data-autofocus>{t("common.cancel")}</Button>
-          <Button variant={confirm?.kind === "sign" ? "primary" : "danger"} pending={pending} onClick={act}>
-            {confirm?.kind === "sign" ? t("req.signConfirm") : t("req.deleteConfirm")}
-          </Button>
-        </>}>
-        {confirm && (
-          <div className="stack">
-            <p>{confirm.kind === "sign"
-              ? t("req.signBody", { buyer: confirm.c.buyer, t: t0(confirm.c.volume_t), crop: name.toLowerCase() })
-              : t("req.deleteBody", { buyer: confirm.c.buyer, t: t0(confirm.c.volume_t) })}</p>
-            {error && <div className="note risk" role="alert">{error}</div>}
+      {!q.data && <section className="card" aria-busy="true" style={{ minHeight: 240 }} />}
+      {groups.map((g) => (
+        <section key={g.key} className="card box rise" aria-label={name(g.key)}>
+          <div className="row between wrap" style={{ alignItems: "baseline" }}>
+            <h2 className="h-serif h2b">{name(g.key)}</h2>
+            {g.p != null && g.signed > 0 && (
+              <span className={g.p >= 0.9 ? "tone-good" : "tone-clay"} style={{ fontWeight: 600, fontSize: 15 }}>
+                {t("ct.allSigned")}{seasonsText(t, g.p).toLowerCase()}</span>
+            )}
           </div>
-        )}
+          <p className="muted" style={{ margin: "-8px 0 0" }}>
+            {g.prop > 0 ? t("ct.sumProp", { s: t0(g.signed), p: t0(g.prop) }) : t("ct.sum", { s: t0(g.signed) })}</p>
+          <ul className="ct-list">
+            {g.rows.map((c) => {
+              const firm = c.kind === "firm";
+              const done = c.delivered_t || 0;
+              return (
+                <li key={c.id} className="ct-row">
+                  <div className="ct-main">
+                    <div className="row wrap" style={{ gap: 10 }}>
+                      <b style={{ fontSize: 17 }}>{c.buyer}</b>
+                      <span className={`sev-pill ${c.status === "signed" ? "low" : "plain"}`}>{t(c.status === "signed" ? "pr.statusSigned" : "pr.statusProposed")}</span>
+                    </div>
+                    <div className="small muted" style={{ marginTop: 4 }}>{detail(t, c)}</div>
+                  </div>
+                  {firm ? (
+                    <div className="ct-prog">
+                      <div className="row between small"><span className="muted">{t("ct.delivered")}</span><b className="tnum">{t("ct.ofT", { a: t1(done), b: t0(c.volume_t) })}</b></div>
+                      <div className="bar" role="img" aria-label={t("ct.deliveredLabel", { a: t1(done), b: t0(c.volume_t) })}>
+                        <div style={{ width: `${Math.min(100, (done / c.volume_t) * 100)}%` }} />
+                      </div>
+                      {c.p_met != null && <div className={`small ${c.p_met >= 0.9 ? "tone-good" : "tone-clay"}`} style={{ fontWeight: 600, marginTop: 6 }}>{seasonsText(t, c.p_met)}</div>}
+                    </div>
+                  ) : <div className="ct-prog small muted">{t("ct.optionalNote")}</div>}
+                  {c.status !== "signed" && (
+                    <div className="row wrap">
+                      <Button onClick={() => setConfirm(c)}>{t("pr.markSigned")}</Button>
+                      <Button variant="ghost" aria-label={t("ct.removeLabel", { buyer: c.buyer })} onClick={() => remove(c)}>{t("ct.remove")}</Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      {q.data && groups.length === 0 && (
+        <section className="card empty-hero">
+          <h2 className="h-serif h2b">{t("ct.empty")}</h2>
+          <p className="muted">{t("ct.emptyBody")}</p>
+          <Link to="/" className="btn primary">{t("ct.goSeason")}</Link>
+        </section>
+      )}
+      <Dialog open={!!confirm} onClose={() => !pending && setConfirm(null)} title={t("pr.confirmTitle")}
+        actions={<><Button onClick={() => setConfirm(null)} disabled={pending}>{t("pr.notYet")}</Button>
+          <Button variant="primary" pending={pending} onClick={sign}>{t("pr.yesSigned")}</Button></>}>
+        {confirm && <p>{t("pr.confirmBody", { buyer: confirm.buyer, t: t0(confirm.volume_t), crop: name(confirm.crop).toLowerCase() })}</p>}
       </Dialog>
     </div>
   );
