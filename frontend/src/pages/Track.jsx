@@ -25,35 +25,92 @@ export function tagText(t, tag) {
   }
 }
 
+/** Smallest number of kept seasons out of n that is still within normal luck if Safe holds 9 times in 10 (5% tail). */
+function luckFloor(n) {
+  const c = (n2, k) => { let r = 1; for (let i = 1; i <= k; i++) r = (r * (n2 - k + i)) / i; return r; };
+  let cum = 0;
+  for (let k = 0; k <= n; k++) { cum += c(n, k) * 0.9 ** k * 0.1 ** (n - k); if (cum > 0.05) return k; }
+  return n;
+}
+
 export default function Track() {
-  const { t } = useT();
+  const { meta } = useApp();
+  const { t, lang } = useT();
   const [stage, setStage] = useState("mid");
   const tr = useQuery(`/track-record${qs({ stage })}`);
+  const h = useQuery("/honesty");
+  const d = tr.data;
+  const name = (k) => cropName(meta, k, lang);
+  const misses = (d?.rows || []).filter((r) => !r.met);
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1 className="page-title">{t("track.title")}</h1>
+          <p className="page-sub" style={{ maxWidth: "62ch" }}>{t("track.sub")}</p>
         </div>
+        <a className="btn" href="/report" target="_blank" rel="noopener">{t("track.share")}</a>
       </div>
-      <section className="hero on-dark" aria-labelledby="tr-h">
-        <div className="row between wrap" style={{ gap: 12 }}>
-          <h2 className="sr-only" id="tr-h">{t("track.title")}</h2>
-          <Seg dark label={t("track.when")} value={stage} onChange={setStage}
-            options={["sowing", "mid", "preharvest"].map((s) => ({ value: s, label: t(`stage.${s}`) }))} />
+      <section className="track-hero" aria-labelledby="res-h">
+        <div className="stack-sm">
+          <span id="stage-l" className="small" style={{ color: "#cfe0d5" }}>{t("track.when")}</span>
+          <div className="seg dark" role="radiogroup" aria-labelledby="stage-l" style={{ alignSelf: "flex-start" }}>
+            {["sowing", "mid", "preharvest"].map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={stage === k} onClick={() => setStage(k)}>{t(`stage.${k}`)}</button>
+            ))}
+          </div>
         </div>
-        <Loadable q={tr} skeleton={<SkeletonBlock lines={2} h={26} />}
-          empty={(d) => d.n === 0 && <p className="focal" style={{ fontSize: 22 }}>{t("track.none")}</p>}>
-          {(d) => <p className="focal" style={{ fontSize: 24, marginTop: 14 }}>{verdictText(t, d)}</p>}
-        </Loadable>
+        {!d ? <div className="sk" style={{ height: 50, width: "50%" }} /> : d.n === 0 ? <h2 id="res-h" className="track-big">{t("track.none")}</h2> : (
+          <>
+            <h2 id="res-h" className="track-big">{t("track.keptIn", { kept: d.kept, n: d.n })}</h2>
+            <p className="track-line">
+              {t("track.meant", { e: t1(d.expected), n: d.n, lo: luckFloor(d.n) })}{" "}
+              {d.verdict === "below" ? t("track.lower") : d.verdict === "above" ? t("track.higher") : t("track.normal")}
+            </p>
+          </>
+        )}
       </section>
-      <Note kind="demo">{t("track.simNote")}</Note>
-      <Replay />
-      <section className="card stack-sm" aria-labelledby="why-h">
-        <h2 className="card-title" id="why-h">{t("track.whyTitle")}</h2>
-        <WhyNumbers stage={stage} />
+
+      <section className="form-box" aria-labelledby="g-h">
+        <div className="row between wrap" style={{ alignItems: "baseline" }}>
+          <h2 id="g-h" className="h-serif h2">{t("track.every")}</h2>
+          <span className="small muted"><span className="key kept" /> {t("track.keptWord")} &nbsp; <span className="key missed" /> {t("track.missedWord")}</span>
+        </div>
+        <div className="season-grid">
+          {(d?.rows || []).map((r) => (
+            <div key={`${r.year}-${r.crop}`} className={`season ${r.met ? "kept" : "missed"}`}
+              aria-label={t("track.tileAria", { y: r.year, crop: name(r.crop), p: t0(r.promised), d: t0(r.actual), r: r.met ? t("track.keptWord") : t("track.missedWord") })}>
+              <b style={{ fontSize: 14 }}>{r.year} {name(r.crop)}</b>
+              <span>{t("track.promisedT", { t: t0(r.promised) })}</span>
+              <span>{t("track.gotT", { t: t0(r.actual) })}</span>
+            </div>
+          ))}
+        </div>
+        {misses.length > 0 && (
+          <p className="muted" style={{ margin: 0 }}>
+            {t("track.missedBecause")} {misses.map((r) => t("track.missLine", { y: r.year, crop: name(r.crop).toLowerCase(), d: t0(r.actual), p: t0(r.promised) })).join("; ")}.
+          </p>
+        )}
       </section>
-      <Details title={t("track.analysts")}><Analysts /></Details>
+
+      <section className="form-box">
+        <Details title={t("track.whyTitle")}>
+          <div className="stack">
+            <p style={{ margin: 0, maxWidth: "66ch" }}>{t("track.whyBody")}</p>
+            <div className="row wrap" style={{ gap: 12 }}>
+              {(h.data?.summary || []).map((x) => (
+                <div key={x.stage} className="cmp">
+                  <div className="small muted">{t(`stage.${x.stage}`)}</div>
+                  <div style={{ marginTop: 4 }}><b>{t("track.ours", { p: Math.round(x.hit90 * 100) })}</b> · {t("track.summed", { p: Math.round(x.hit90_indep * 100) })}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Details>
+      </section>
+      <section className="form-box"><Details title={t("replay.title")}><Replay /></Details></section>
+      <section className="form-box"><Details title={t("track.analysts")}><Analysts /></Details></section>
+      <p className="small muted" style={{ margin: 0 }}>{t("track.simNote")}</p>
     </div>
   );
 }
@@ -78,10 +135,7 @@ function Replay() {
   }, [years.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = cropName(meta, crop, lang);
   return (
-    <section className="card stack" aria-labelledby="rp-h">
-      <div>
-        <h2 className="card-title" id="rp-h">{t("replay.title")}</h2>
-      </div>
+    <div className="stack">
       <CropTabs />
       <Loadable q={years} skeleton={<SkeletonBlock lines={2} h={40} />}
         empty={(d) => d.length === 0 && <Empty title={t("replay.none", { crop: name.toLowerCase() })}>{t("replay.noneBody")}</Empty>}>
@@ -99,7 +153,7 @@ function Replay() {
           </div>
         )}
       </Loadable>
-    </section>
+    </div>
   );
 }
 

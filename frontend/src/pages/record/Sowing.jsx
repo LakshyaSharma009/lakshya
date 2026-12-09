@@ -136,28 +136,36 @@ export default function Sowing() {
   return (
     <>
       <RecordHead title={t("record.sowing")} />
-      <form className="card form" onSubmit={submit} noValidate aria-label={t("record.sowing")} style={{ maxWidth: 760 }}>
-        <MemberSearch value={f.member} onChange={pickMember} inputRef={searchRef} autoFocus error={errors.member} />
-        <CropField value={f.crop} onChange={set("crop")} suggest={f.member?.past_crops || []} error={errors.crop} />
-        <FieldGroup label={t("sow.area")} error={errors.area}>
-          <div className="fields-2">
-            <Field label={t("sow.acres")}><NumInput value={f.acres} onChange={set("acres")} affix={t("sow.acresUnit")} /></Field>
-            <Field label={t("sow.guntas")}><NumInput value={f.guntas} onChange={set("guntas")} affix={t("sow.guntasUnit")} /></Field>
+      <form className="stack" style={{ gap: 28 }} onSubmit={submit} noValidate aria-label={t("record.sowing")}>
+        <section className="form-box" aria-labelledby="who-h">
+          <h2 id="who-h" className="h-serif h2">{t("sow.who")}</h2>
+          <MemberSearch value={f.member} onChange={pickMember} inputRef={searchRef} autoFocus error={errors.member} />
+          <CropField value={f.crop} onChange={set("crop")} suggest={f.member?.past_crops || []} error={errors.crop} />
+        </section>
+        <section className="form-box" aria-labelledby="plot-h">
+        <h2 id="plot-h" className="h-serif h2">{t("sow.plot")}</h2>
+        <FieldGroup label={t("sow.area")} error={errors.area} help={t("sow.guntaHelp")}>
+          <div className="row wrap" style={{ gap: 12 }}>
+            <div style={{ width: 150 }}><NumInput value={f.acres} onChange={set("acres")} affix={t("sow.acresUnit")} aria-label={t("sow.acres")} /></div>
+            <div style={{ width: 140 }}><NumInput value={f.guntas} onChange={set("guntas")} affix={t("sow.guntasUnit")} aria-label={t("sow.guntas")} /></div>
+            {(num(f.acres) || 0) + (num(f.guntas) || 0) > 0 && (
+              <span style={{ fontWeight: 600, color: "var(--forest-700)" }}>{t("sow.areaIs", { a: ((num(f.acres) || 0) + (num(f.guntas) || 0) / 40).toFixed(2) })}</span>
+            )}
           </div>
         </FieldGroup>
-        <div className="fields-2">
-          <Field label={t("sow.dateOptional")} error={errors.date}>
-            <input className="input" type="date" value={f.date} max={meta.today} onChange={(e) => set("date")(e.target.value)} />
-          </Field>
+        <Field label={t("sow.dateOptional")} error={errors.date} help={t("sow.dateHelp")} className="max-320">
+          <input className="input" type="date" value={f.date} max={meta.today} onChange={(e) => set("date")(e.target.value)} />
+        </Field>
+        <div className="row wrap" style={{ gap: "20px 40px", alignItems: "flex-start" }}>
           <FieldGroup label={t("sow.variety")}>
             <Seg label={t("sow.variety")} value={f.variety} onChange={set("variety")}
               options={[{ value: "hybrid", label: t("sow.hybrid") }, { value: "local", label: t("sow.local") }]} />
           </FieldGroup>
+          <FieldGroup label={t("sow.irrigation")}>
+            <Seg label={t("sow.irrigation")} value={f.irrigation} onChange={set("irrigation")}
+              options={["borewell", "drip", "rainfed"].map((k) => ({ value: k, label: t(`irr.${k}`) }))} />
+          </FieldGroup>
         </div>
-        <FieldGroup label={t("sow.irrigation")}>
-          <Seg label={t("sow.irrigation")} value={f.irrigation} onChange={set("irrigation")}
-            options={["drip", "borewell", "rainfed"].map((k) => ({ value: k, label: t(`irr.${k}`) }))} />
-        </FieldGroup>
 
         <FieldGroup label={t("sow.location")} error={errors.loc}>
           <Seg label={t("sow.location")} value={f.loc} onChange={set("loc")}
@@ -176,9 +184,12 @@ export default function Sowing() {
               <Field label={t("sow.lon")}><input className="input tnum" inputMode="decimal" value={f.lon} placeholder="78.1291" onChange={(e) => set("lon")(e.target.value.replace(/[^\d.-]/g, ""))} /></Field>
             </div>
           )}
-          {km != null && km > MAX_KM && <div className="warn" role="alert">{t("sow.far", { km: t1(km), v: village.name })}</div>}
+          {f.loc === "village" && <div className="help">{village ? t("sow.villageNote", { v: village.name }) : t("sow.villageFirst")}</div>}
+          {km != null && km > MAX_KM && <div className="warn-box" role="alert">{t("sow.far", { km: t1(km), v: village.name })}</div>}
         </FieldGroup>
+        </section>
 
+        <section className="form-box">
         <Details title={t("sow.shc")}>
           <div className="stack">
             <p className="help">{t("sow.shcHelp")}</p>
@@ -191,9 +202,8 @@ export default function Sowing() {
             </div>
           </div>
         </Details>
-        <div className="sticky-actions">
-          <Button type="submit" variant="primary block">{t("sow.save")}</Button>
-        </div>
+        </section>
+        <div><Button type="submit" variant="primary big" style={{ padding: "0 32px" }}>{t("sow.save")}</Button></div>
       </form>
     </>
   );

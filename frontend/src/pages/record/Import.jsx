@@ -5,7 +5,7 @@ import { Link } from "../../App.jsx";
 import { downloadFile } from "../../components.jsx";
 import { useT } from "../../i18n.jsx";
 import { api, fileToBase64 } from "../../lib.js";
-import { Button, FieldGroup, Note, Seg, errorText, useToast } from "../../ui.jsx";
+import { Button, Note, errorText, useToast } from "../../ui.jsx";
 import { RecordHead } from "../Record.jsx";
 import { changedData } from "./Sowing.jsx";
 
@@ -13,8 +13,6 @@ const COLUMNS = {
   members: ["name", "village", "phone", "irrigation", "joined_year"],
   deliveries: ["date", "member_id", "member_name", "village", "crop", "kg_grade_a", "kg_grade_b", "kg_grade_c", "payment_date"],
 };
-// Translated table headings for the columns the server echoes back; anything else shows its file column name.
-const HEAD = { name: "mem.name", village: "mem.village", phone: "mem.phone", member_name: "mem.name", member_id: "imp.memberId", crop: "common.crop", date: "del.date", irrigation: "sow.irrigation", joined_year: "mem.joined", kg_grade_a: "del.kgA", kg_grade_b: "del.kgB", kg_grade_c: "del.kgC", payment_date: "del.pay" };
 
 export default function Import() {
   const { t } = useT();
@@ -68,85 +66,87 @@ export default function Import() {
     }
   };
 
-  // Show only the columns the server sends back for display (phone numbers are not echoed).
-  const cols = COLUMNS[kind].filter((c) => preview?.rows.some((r) => r.display?.[c] != null && r.display[c] !== ""));
+  const toggle = (row) => { const x = new Set(confirm); if (x.has(row)) x.delete(row); else x.add(row); setConfirm(x); };
+  const rowText = (r) => COLUMNS[kind].map((c) => r.display?.[c]).filter((v) => v != null && v !== "").join(", ");
+  const step = state.done ? "done" : preview ? "check" : "pick";
   return (
     <>
-      <RecordHead title={t("record.import")} right={<Link to="/record/whatsapp" className="btn">{t("record.whatsapp")}</Link>} />
-      <div className="card form" style={{ maxWidth: 960 }}>
-        <FieldGroup label={t("imp.what")}>
-          <Seg label={t("imp.what")} value={kind} onChange={(k) => reset(k)}
-            options={[{ value: "members", label: t("imp.members") }, { value: "deliveries", label: t("imp.deliveries") }]} />
-        </FieldGroup>
-        <div className="stack-sm">
-          <span className="label" style={{ fontWeight: 600 }}>{t("imp.step1")}</span>
-          <p className="help">{t(`imp.cols.${kind}`)}</p>
+      <RecordHead title={t("record.import")} sub={t("imp.sub")} right={<Link to="/record/whatsapp" className="btn">{t("record.whatsapp")}</Link>} />
+      {step === "pick" && (
+        <>
+          <section className="form-box" aria-labelledby="k-h">
+            <h2 id="k-h" className="h-serif h2">{t("imp.s1")}</h2>
+            <div role="radiogroup" aria-labelledby="k-h" className="row wrap" style={{ gap: 12 }}>
+              {["members", "deliveries"].map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={kind === k} className="kind" onClick={() => reset(k)}>
+                  <b style={{ fontSize: 17 }}>{t(`imp.${k}`)}</b><span className="muted" style={{ fontSize: 15 }}>{t(`imp.colsShort.${k}`)}</span>
+                </button>
+              ))}
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>{t("imp.anyOrder")}</p>
+          </section>
+          <section className="form-box" aria-labelledby="u-h">
+            <h2 id="u-h" className="h-serif h2">{t("imp.s2")}</h2>
+            <div className="row wrap" style={{ gap: 12 }}>
+              <label className="btn primary big" style={{ padding: "0 24px", position: "relative" }} aria-busy={state.pending === "preview" || undefined}>
+                {state.pending === "preview" ? <span className="spinner" aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
+                {t("imp.choose")}
+                <input ref={fileRef} type="file" accept=".csv,.xlsx" className="sr-only" onChange={upload} disabled={!!state.pending} />
+              </label>
+              <Button className="big" onClick={() => template("xlsx")}><Download size={18} aria-hidden="true" />{t("imp.xlsx")}</Button>
+              <Button variant="ghost" onClick={() => template("csv")}>{t("imp.csv")}</Button>
+            </div>
+            {state.error && <span role="alert" style={{ color: "var(--clay-text)", fontWeight: 500 }}>{state.error}</span>}
+          </section>
+        </>
+      )}
+      {step === "check" && (
+        <section className="form-box rise" aria-labelledby="c-h">
+          <div className="row between wrap" style={{ alignItems: "baseline" }}>
+            <h2 id="c-h" className="h-serif h2">{t("imp.s3")}</h2>
+            <span className="pill-wait">{preview.filename}</span>
+          </div>
+          <div className="row wrap" style={{ gap: "8px 20px", fontSize: 16 }}>
+            <span>{t("imp.nReady", { n: preview.counts.ok + confirm.size })}</span>
+            <span>{t("imp.nCheck", { n: preview.counts.check - confirm.size })}</span>
+            <span>{t("imp.nBad", { n: preview.counts.error })}</span>
+          </div>
+          <div style={{ maxHeight: 560, overflowY: "auto" }}>
+            {preview.rows.map((r) => {
+              const st = r.status === "check" && confirm.has(r.row) ? "ok" : r.status;
+              return (
+                <div key={r.row} className="prow">
+                  <span className={`ipill ${st}`}>{t(`imp.st.${st}`)}</span>
+                  <div className="stack-sm" style={{ minWidth: 0 }}>
+                    <span><span className="muted">{t("imp.rowN", { n: r.row })}</span> {rowText(r)}</span>
+                    {r.status !== "ok" && <span className="muted" style={{ fontSize: 15 }}>{r.message}</span>}
+                    {r.status === "check" && (
+                      <Button style={{ alignSelf: "flex-start", minHeight: 40 }} onClick={() => toggle(r.row)}>
+                        {confirm.has(r.row) ? t("imp.undoUse") : t("imp.useSuggestion")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>{t("imp.skipNote")}</p>
+          {state.error && <Note kind="risk" role="alert">{state.error}</Note>}
           <div className="row wrap">
-            <Button onClick={() => template("xlsx")}><Download size={18} aria-hidden="true" />{t("imp.xlsx")}</Button>
-            <Button onClick={() => template("csv")}><Download size={18} aria-hidden="true" />{t("imp.csv")}</Button>
-          </div>
-        </div>
-        <div className="stack-sm">
-          <span className="label" style={{ fontWeight: 600 }}>{t("imp.step2")}</span>
-          <label className="btn" style={{ alignSelf: "flex-start" }} aria-busy={state.pending === "preview" || undefined}>
-            {state.pending === "preview" ? <span className="spinner" aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
-            {t("imp.choose")}
-            <input ref={fileRef} type="file" accept=".csv,.xlsx" className="sr-only" onChange={upload} disabled={!!state.pending} />
-          </label>
-        </div>
-        {state.error && <Note kind="risk" role="alert">{state.error}</Note>}
-        {state.done && (
-          <Note kind="good" role="status">
-            {t("imp.done", { n: state.done.imported, m: state.done.skipped })}{" "}
-            <button type="button" className="btn" style={{ marginLeft: 8 }} onClick={() => reset()}>{t("imp.another")}</button>
-          </Note>
-        )}
-      </div>
-
-      {preview && (
-        <section className="card stack" aria-labelledby="prev-h">
-          <h2 className="card-title" id="prev-h">{t("imp.previewTitle", { file: preview.filename })}</h2>
-          <p>{t("imp.counts", { ok: preview.counts.ok, check: preview.counts.check, error: preview.counts.error })}</p>
-          {preview.counts.check > 0 && <p className="small muted">{t("imp.checkHelp")}</p>}
-          <div className="table-wrap" style={{ maxHeight: 480, overflowY: "auto" }}>
-            <table className="table">
-              <caption className="sr-only">{t("imp.previewTitle", { file: preview.filename })}</caption>
-              <thead><tr>
-                <th scope="col">{t("imp.row")}</th>
-                {cols.map((c) => <th key={c} scope="col">{HEAD[c] ? t(HEAD[c]) : c}</th>)}
-                <th scope="col">{t("imp.status")}</th>
-              </tr></thead>
-              <tbody>
-                {preview.rows.map((r) => (
-                  <tr key={r.row}>
-                    <td className="tnum">{r.row}</td>
-                    {cols.map((c) => <td key={c} className="nw">{r.display?.[c] ?? ""}</td>)}
-                    <td style={{ minWidth: 240 }}>
-                      <div className="stack-sm">
-                        <span className={`chip st-${r.status}`} style={{ alignSelf: "flex-start" }}>{t(`imp.st.${r.status}`)}</span>
-                        {r.status !== "ok" && <span className="small">{r.message}</span>}
-                        {r.status === "check" && (
-                          <label className="check small">
-                            <input type="checkbox" checked={confirm.has(r.row)} onChange={(e) => {
-                              const s = new Set(confirm);
-                              if (e.target.checked) s.add(r.row); else s.delete(r.row);
-                              setConfirm(s);
-                            }} />
-                            {t("imp.useSuggestion")}
-                          </label>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="sticky-actions">
-            <Button onClick={() => reset()} disabled={!!state.pending}>{t("common.cancel")}</Button>
-            <Button variant="primary" pending={state.pending === "commit"} disabled={take === 0} onClick={commit}>
-              {t("imp.commit", { n: take, m: skip })}
+            <Button variant="primary big" pending={state.pending === "commit"} disabled={take === 0} onClick={commit}>
+              {skip ? t("imp.commit", { n: take, m: skip }) : t("imp.commitAll", { n: take })}
             </Button>
+            <Button className="big" onClick={() => reset()} disabled={!!state.pending}>{t("imp.another")}</Button>
+          </div>
+        </section>
+      )}
+      {step === "done" && (
+        <section className="form-box rise" style={{ alignItems: "flex-start" }}>
+          <h2 className="h-serif" style={{ fontSize: 26, color: "var(--forest-700)" }}>{t("imp.doneTitle", { n: state.done.imported, what: t(`imp.${kind}`).toLowerCase() })}</h2>
+          <p className="muted" style={{ margin: 0 }}>{state.done.skipped ? t("imp.doneSkipped", { n: state.done.skipped }) : t("imp.doneAll")}</p>
+          <div className="row wrap">
+            <Link to={kind === "members" ? "/record/members" : "/record/delivery"} className="btn primary">{t(`imp.open.${kind}`)}</Link>
+            <Button onClick={() => reset()}>{t("imp.anotherFile")}</Button>
           </div>
         </section>
       )}
