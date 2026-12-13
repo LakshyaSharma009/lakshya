@@ -75,7 +75,7 @@ export default function Requests() {
           <h1 className="h-serif h1 big">{t("sh.promised")}</h1>
           <p className="muted" style={{ margin: "6px 0 0" }}>{t("ct.sub")}</p>
         </div>
-        <Link to="/" className="btn primary">{t("ct.asking")}</Link>
+        <Link to={crop === "all" ? "/requests/new" : `/requests/new?crop=${crop}`} className="btn primary">{t("ct.asking")}</Link>
       </div>
       <div className="row wrap" style={{ gap: "12px 20px" }}>
         <label className="row" style={{ fontWeight: 600 }}>{t("ct.crop")}
