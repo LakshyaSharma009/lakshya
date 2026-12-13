@@ -1,7 +1,7 @@
-// The app's frame (design "Option A"): one header with the FPO's name, a Record button for every data-entry job and a
-// Menu for everything else. No sidebar and no tab bar: the same header works on a phone and a desktop.
+// The app's frame: a header with the FPO's name and a Record button for every data-entry job, and a navbar under it
+// for every main screen. No sidebar and no tab bar: the same header works on a phone and a desktop.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Minus, Plus, X } from "lucide-react";
+import { ChevronDown, LogOut, Minus, Plus, X } from "lucide-react";
 import { Link, cropName, useApp, useRouter } from "./App.jsx";
 import { matchCrops } from "./cropmatch.js";
 import { useT } from "./i18n.jsx";
@@ -69,60 +69,41 @@ export function BottomSheet({ open, onClose, title, sub, children, anchor }) {
 }
 
 // ---------------------------------------------------------------- header
+// Top row: the FPO's name, language, Record and sign out. Second row: the navbar with every main screen, scrolling
+// sideways on a narrow phone, so nothing hides behind a menu.
 export function Header({ onRecord, onCrops, onShare }) {
   const { meta } = useApp();
   const { t, lang, setLang } = useT();
-  const { go } = useRouter();
-  const [open, setOpen] = useState(false);
+  const { go, path } = useRouter();
   const online = useOnline();
-  const wrap = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const away = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
-    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [open]);
-  const synthetic = meta && (meta.demo || Object.values(meta.data_sources || {}).some((s) => s.status !== "real"));
-  const item = (to, title, sub) => (
-    <Link className="mi" to={to} onClick={() => setOpen(false)}><b>{title}</b><span>{sub}</span></Link>
+  const on = (to) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
+  const link = (to, label) => (
+    <Link className={`nb-item${on(to) ? " on" : ""}`} to={to} aria-current={on(to) ? "page" : undefined}>{label}</Link>
   );
+  const signOut = () => { setPin(""); go("/"); window.dispatchEvent(new Event("lakshya:pin")); };
   return (
     <header className="hdr">
-      <div className="hdr-in" ref={wrap}>
+      <div className="hdr-in">
         <Link to="/" className="hdr-brand">
           <span className="hdr-word">Lakshya</span>
           {meta && <span className="hdr-fpo">{meta.fpo}</span>}
         </Link>
         {!online && <span className="hdr-pill off" role="status">{t("sh.offline")}</span>}
-        {synthetic && <span className="hdr-pill demo">{t("sh.demo")}</span>}
+        <Seg label={t("shell.language")} value={lang} onChange={setLang}
+          options={[{ value: "en", label: "EN" }, { value: "kn", label: "ಕನ್ನಡ" }]} />
         <Button variant="primary" onClick={onRecord} data-record-btn><Plus size={18} aria-hidden="true" />{t("sh.record")}</Button>
-        <Button aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>{t("sh.menu")}</Button>
-        {open && (
-          <div className="menu-pop rise">
-            <button type="button" className="mi mi-btn" onClick={() => { setOpen(false); onCrops(); }}>
-              <b>{t("sh.crops")}</b><span>{t("sh.cropsSub")}</span>
-            </button>
-            <nav aria-label={t("sh.menu")} className="menu-nav">
-              {item("/requests", t("sh.promised"), t("sh.promisedSub"))}
-              {item("/track", t("nav.track"), t("sh.trackSub"))}
-              <button type="button" className="mi mi-btn" onClick={() => { setOpen(false); onShare(); }}>
-                <b>{t("shell.share")}</b><span>{t("sh.shareSub")}</span>
-              </button>
-              {item("/settings", t("nav.settings"), t("sh.settingsSub"))}
-              <button type="button" className="mi mi-btn" onClick={() => { setOpen(false); setPin(""); go("/"); window.dispatchEvent(new Event("lakshya:pin")); }}>
-                <b>{t("sh.signOut")}</b><span>{t("sh.signOutSub")}</span>
-              </button>
-            </nav>
-            <div className="menu-lang">
-              <span className="small muted">{t("shell.language")}</span>
-              <Seg label={t("shell.language")} value={lang} onChange={setLang}
-                options={[{ value: "en", label: "EN" }, { value: "kn", label: "ಕನ್ನಡ" }]} />
-            </div>
-          </div>
-        )}
+        <IconButton label={t("sh.signOut")} onClick={signOut}><LogOut size={20} /></IconButton>
       </div>
+      <nav className="nb" aria-label={t("sh.menu")}>
+        <div className="nb-in">
+          {link("/", t("nav.home"))}
+          <button type="button" className="nb-item" onClick={onCrops}>{t("sh.crops")}</button>
+          {link("/requests", t("nav.requests"))}
+          {link("/track", t("nav.track"))}
+          <button type="button" className="nb-item" onClick={onShare}>{t("shell.share")}</button>
+          {link("/settings", t("nav.settings"))}
+        </div>
+      </nav>
     </header>
   );
 }

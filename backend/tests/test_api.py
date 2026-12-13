@@ -14,7 +14,7 @@ def test_meta_and_health():
     m = client.get("/api/meta").json()
     assert {c["key"] for c in m["crops"]} == {"tomato", "onion", "chilli"}
     assert m["seasons_of_history"] >= 10
-    assert m["demo"] is True and m["fpo"] == "Demo Farmer Producer Company"
+    assert m["demo"] is True and m["fpo"] == "Farmer Producer Company"
 
 
 def test_forecast_states_confidence_and_narrows_over_the_season():

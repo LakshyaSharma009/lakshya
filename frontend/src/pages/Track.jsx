@@ -110,7 +110,6 @@ export default function Track() {
       </section>
       <section className="form-box"><Details title={t("replay.title")}><Replay /></Details></section>
       <section className="form-box"><Details title={t("track.analysts")}><Analysts /></Details></section>
-      <p className="small muted" style={{ margin: 0 }}>{t("track.simNote")}</p>
     </div>
   );
 }
