@@ -89,8 +89,13 @@ export function Header({ onRecord, onCrops, onShare }) {
           {meta && <span className="hdr-fpo">{meta.fpo}</span>}
         </Link>
         {!online && <span className="hdr-pill off" role="status">{t("sh.offline")}</span>}
-        <Seg label={t("shell.language")} value={lang} onChange={setLang}
-          options={[{ value: "en", label: "EN" }, { value: "kn", label: "ಕನ್ನಡ" }]} />
+        <div className="hdr-lang">
+          <Seg label={t("shell.language")} value={lang} onChange={setLang}
+            options={[{ value: "en", label: "EN" }, { value: "kn", label: "ಕನ್ನಡ" }]} />
+        </div>
+        {/* On a phone there is no room for both languages: one button switches to the other. */}
+        <button type="button" className="hdr-lang-btn" onClick={() => setLang(lang === "en" ? "kn" : "en")}
+          aria-label={t("shell.language")} lang={lang === "en" ? "kn" : "en"}>{lang === "en" ? "ಕನ್ನಡ" : "EN"}</button>
         <Button variant="primary" onClick={onRecord} data-record-btn><Plus size={18} aria-hidden="true" />{t("sh.record")}</Button>
         <IconButton label={t("sh.signOut")} onClick={signOut}><LogOut size={20} /></IconButton>
       </div>

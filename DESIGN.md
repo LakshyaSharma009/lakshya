@@ -65,8 +65,9 @@ Status is never shown by colour alone: every chip has a word ("Signed", "Kept", 
 
 | Choice | Reason |
 |---|---|
-| Desktop: slim sidebar with four areas and a "Share with buyer" button | Four jobs, named by what people do, not by model concepts. |
-| Below 900px: bottom tab bar, 56px tall, icon plus label | Thumb reach on phones; the sidebar never stacks above content. |
+| One header: FPO name, language, a Record button for every data-entry job, sign out | Data entry is one tap from any screen, which is what field staff do most. |
+| A navbar under the header with every main screen (This season, Crops, Buyer requests, Track record, Share with buyer, Settings) | Screens are named by what people do, not by model concepts, and nothing hides behind a menu. |
+| Below 720px: the navbar scrolls sideways with a fade at the edge, and the language control becomes one button | The same header works on a 320px phone without wrapping. |
 | Crop tabs only on screens that use the crop; each tab shows that crop's Safe number | A control that does nothing on a screen is removed from that screen. |
 | Progressive detail: one focal sentence, then collapsed sections | The manager sees the decision first; analysts can open the working. |
 | Forms: labels above fields, one column, sticky primary button | Fast on a phone, and the keyboard never covers the button. |
