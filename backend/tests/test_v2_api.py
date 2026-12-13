@@ -52,7 +52,7 @@ def test_buyer_report_is_open_and_has_fpo_totals_only():
     r = anon.get("/api/report")
     assert r.status_code == 200
     d = r.json()
-    assert d["fpo"] == "Demo Farmer Producer Company" and d["demo"] is True
+    assert d["fpo"] == "Farmer Producer Company" and d["demo"] is True
     assert set(d["rows"][0]) == {"year", "crop", "promised", "actual", "met"}
     assert d["kept"] == sum(x["met"] for x in d["rows"]) and d["n"] == len(d["rows"])
     text = json.dumps(d).lower()
@@ -173,8 +173,8 @@ def test_deliveries_count_against_contracts_during_harvest(fresh):
     # 16 January is inside both windows (A: 10 to 25 Jan, B: 15 Jan to 15 Feb)
     fresh.add_delivery({"member_id": grower["member_id"], "date": date(2027, 1, 16), "kg_a": 2000, "kg_b": 500})
     rows = {c["buyer"]: c for c in fresh.contract_list("tomato")["contracts"]}
-    assert rows["Demo buyer A"]["delivered_t"] == pytest.approx(2.0)  # Grade A only, inside its window
-    assert rows["Demo buyer B"]["delivered_t"] == pytest.approx(0.5)  # A or B, after A took the Grade A
+    assert rows["Buyer A"]["delivered_t"] == pytest.approx(2.0)  # Grade A only, inside its window
+    assert rows["Buyer B"]["delivered_t"] == pytest.approx(0.5)  # A or B, after A took the Grade A
 
 
 # ---------------------------------------------------------------- sowing report, visits, location

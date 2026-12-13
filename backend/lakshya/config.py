@@ -88,7 +88,7 @@ CROPS: dict[str, CropSpec] = {
 GRADES = ("A", "B", "C")
 GRADE_RULES = {"A": ("A",), "AB": ("A", "B")}
 
-DEMO_FPO_NAME = "Demo Farmer Producer Company"
+DEMO_FPO_NAME = "Farmer Producer Company"
 
 
 @dataclass

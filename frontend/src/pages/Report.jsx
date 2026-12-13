@@ -37,13 +37,11 @@ export default function Report() {
           const name = (k) => meta?.crops?.find((c) => c.key === k)?.[lang === "kn" ? "name_kn" : "name"] || t(`crop.${k}`);
           return (
             <article className="paper" aria-labelledby="rep-h">
-              {d.demo && <div className="wm" aria-hidden="true">{t("rep.watermark")}</div>}
               <div className="row between wrap small muted"><span>{d.fpo}</span><span>{t("rep.prepared", { date: fmtLong(d.generated) })}</span></div>
               {d.n === 0 ? <><h1 id="rep-h">{t("rep.title")}</h1><p>{t("rep.none")}</p></> : (
                 <>
                   <h1 id="rep-h">{t("rep.keptH", { kept: d.kept, n: d.n })}</h1>
                   <p className="rep2-lead">{t("rep.lead", { stage: t(`stage.${d.stage}`).toLowerCase() })}</p>
-                  {d.demo && <p className="pill-wait" style={{ display: "inline-block" }}>{t("rep.demo")}</p>}
                   <h2>{t("rep.byseason")}</h2>
                   <div style={{ overflowX: "auto" }}>
                     <table className="rep2-table">

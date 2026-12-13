@@ -130,13 +130,13 @@ def main(argv=None) -> None:
 
 
 DEMO_CONTRACTS = [
-    dict(buyer="Demo buyer A", crop="tomato", grade_rule="A", window_start=date(2027, 1, 10),
+    dict(buyer="Buyer A", crop="tomato", grade_rule="A", window_start=date(2027, 1, 10),
          window_end=date(2027, 1, 25), volume_t=110, kind="firm", price_per_kg=14.5, penalty_per_tonne=6000,
          distress_price_per_kg=6.0, status="signed"),
-    dict(buyer="Demo buyer B", crop="tomato", grade_rule="AB", window_start=date(2027, 1, 15),
+    dict(buyer="Buyer B", crop="tomato", grade_rule="AB", window_start=date(2027, 1, 15),
          window_end=date(2027, 2, 15), volume_t=160, kind="firm", price_per_kg=13.0, penalty_per_tonne=4000,
          distress_price_per_kg=6.0, status="proposed"),
-    dict(buyer="Demo buyer C", crop="onion", grade_rule="A", window_start=None, window_end=None,
+    dict(buyer="Buyer C", crop="onion", grade_rule="A", window_start=None, window_end=None,
          volume_t=260, kind="firm", price_per_kg=18.5, penalty_per_tonne=5000, distress_price_per_kg=8.0,
          status="signed"),
 ]
