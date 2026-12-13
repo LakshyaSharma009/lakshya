@@ -297,7 +297,9 @@ class Service:
                          "plots_all": int(len(mine)), "has_history": self._known_crop(k),
                          "yield_t_per_acre": spec.base_yield_t_per_acre, "duration_days": spec.duration_days,
                          "fpo_price": self.fpo_price(k)})
-        return {"crops": rows, "requests": self.crop_requests()}
+        standard = [{"key": k, "name": n, "name_kn": kn, "aliases": list(al)}
+                    for k, n, kn, al in cropreg.STANDARD_CROPS if k not in self.crops]
+        return {"crops": rows, "requests": self.crop_requests(), "standard": standard}
 
     def crop_search(self, q: str) -> dict:
         """What a typed crop name could mean: crops in this FPO's list, then entries of the standard list."""

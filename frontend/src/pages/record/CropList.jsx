@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { cropName, useApp } from "../../App.jsx";
+import { matchCrops } from "../../cropmatch.js";
 import { useT } from "../../i18n.jsx";
 import { api, clearPostCache, invalidate, useQuery } from "../../lib.js";
 import { Button, Dialog, Field, Loadable, NumInput, Sheet, SkeletonBlock, errorText, num, useToast, showFirstError } from "../../ui.jsx";
@@ -135,6 +136,10 @@ function AddCrop({ open, prefill, ids, onClose }) {
   const found = useQuery(open && q.trim().length >= 2 && !f.key ? `/crop-search?q=${encodeURIComponent(q.trim())}` : null);
   const set = (k) => (v) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: null })); };
   const already = found.data?.crops.find((c) => c.rank <= 1);
+  // The ready-made list of common crops not yet in this FPO: all of it before anything is typed, then filtered.
+  const standard = useQuery(open ? "/crop-list" : null).data?.standard || [];
+  const picks = q.trim() ? matchCrops(q, standard, standard.length).map((m) => m.crop) : standard;
+  const pick = (s) => { setF((x) => ({ ...x, name: s.name, name_kn: s.name_kn, aliases: s.aliases.join(", "), key: s.key })); setQ(s.name); setErrors((e) => ({ ...e, name: null })); };
 
   const save = async (e) => {
     e.preventDefault();
@@ -181,14 +186,16 @@ function AddCrop({ open, prefill, ids, onClose }) {
           <input className="input" value={f.name} autoComplete="off"
             onChange={(e) => { set("name")(e.target.value); setQ(e.target.value); setF((x) => ({ ...x, name: e.target.value, key: null })); setClash(null); }} />
         </Field>
-        {!f.key && found.data?.standard.length > 0 && !already && (
-          <div className="cf-chips" role="group" aria-label={t("cl.fromStandard")}>
-            {found.data.standard.slice(0, 4).map((s) => (
-              <button key={s.key} type="button" className="cp-chip"
-                onClick={() => { setF((x) => ({ ...x, name: s.name, name_kn: s.name_kn, aliases: s.aliases.join(", "), key: s.key })); setQ(s.name); }}>
-                {s.name} <span lang="kn">{s.name_kn}</span>
-              </button>
-            ))}
+        {!f.key && !already && picks.length > 0 && (
+          <div className="stack-sm">
+            <p className="small muted" id="cl-std">{t("cl.pickStandard", { n: picks.length })}</p>
+            <div className="cf-chips cl-std" role="group" aria-labelledby="cl-std">
+              {picks.map((s) => (
+                <button key={s.key} type="button" className="cp-chip" onClick={() => pick(s)}>
+                  {s.name} <span lang="kn" className="muted">{s.name_kn}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         <div className="fields-2">
