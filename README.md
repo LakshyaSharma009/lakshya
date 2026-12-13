@@ -4,13 +4,29 @@
 
 Lakshya tells an FPO **how much it can safely promise a buyer**, at three levels (Safe: met in 9 of 10 seasons; Balanced: 7 of 10; Risky: 1 of 2), and **what falling short would cost in rupees**. It checks on past seasons that "9 of 10" is honest. The board decides and signs; Lakshya never marks a contract signed by itself.
 
+![This season: how much the FPO can still safely promise](docs/screenshots/home.jpg)
+
+| A buyer is asking | Track record | Buyer report |
+|---|---|---|
+| ![Slider with the firm and optional split](docs/screenshots/buyer-asking.jpg) | ![Safe kept in 14 of 16 past seasons](docs/screenshots/track-record.jpg) | ![Printable report with FPO totals only](docs/screenshots/buyer-report.jpg) |
+
+## Try it in 3 minutes
+
+1. Start it (`.\run.ps1` on Windows, `./run.sh` on macOS or Linux; see [Run it](#run-it)), open http://127.0.0.1:8000 and enter the staff PIN `2468`.
+2. **This season**: the big number is how much tomato the FPO can still promise and meet in 9 of 10 seasons. Drag the "A buyer is asking for" slider past it and watch the advice change from a firm promise to a firm part plus an optional part.
+3. **Buyer requests › A buyer is asking**: enter a buyer and tonnes, compare Safe, Balanced, Risky and a split contract, each with its expected penalty in rupees, then see the effect on every other contract before recording it.
+4. **Record › Delivery**: log a delivery by grade. Contract progress on Buyer requests updates straight away.
+5. **Track record**: was "9 in 10" honest on past seasons? Step through a season with the replay.
+6. **Share with buyer**: the printable report a processor sees, with FPO totals only.
+7. Switch the language to ಕನ್ನಡ at the top right at any point.
+
 ## What's in the app
 
 | Area | Who uses it | What it does |
 |---|---|---|
 | **This season** | Manager | Quick-read tiles: Safe to sell (Grade A or A or B), Balanced, Risky, signed, still safe, and the change since last week. A season timeline bar, a mandi vs FPO price tile, and up to three things that need attention. Charts (how sure we are by stage, deliveries week by week, price history) stay folded away. |
 | **Buyer requests** | Board | Every contract with how often it would be met and what has been delivered so far, filtered by status and sorted by delivery window, tonnes, buyer or price. A 4-step flow for a new request: terms, options (Safe, Balanced, Risky, Split contract, the buyer's ask, or your own number) with one loss box each, the effect on all other contracts, then "Record as proposed". Signing and deleting go through a confirmation, and delete has Undo. |
-| **Members, Deliveries, Sowing report, Field visits, Import from Excel** | Field staff, collection point | One sidebar item each. Members: search, filter by village or crop, sort by name, village, area or join year, add and edit. Delivery (kg per grade, optimistic save with Undo, a plausibility check, running total for the day), sowing report (acres and guntas, GPS / village / coordinates, Soil Health Card), field visit (ranked visit list, photo, satellite greenness chart), import from Excel or CSV with a row-by-row preview, and a simulated WhatsApp chat (linked from Import). |
+| **Members, Deliveries, Sowing report, Field visits, Import from Excel** | Field staff, collection point | Under the **Record** button. Members: search, filter by village or crop, sort by name, village, area or join year, add and edit. Delivery (kg per grade, optimistic save with Undo, a plausibility check, running total for the day), sowing report (acres and guntas, GPS / village / coordinates, Soil Health Card), field visit (ranked visit list, photo, satellite greenness chart), import from Excel or CSV with a row-by-row preview, and a simulated WhatsApp chat (linked from Import). |
 | **Settings** | Manager | FPO details (name, season, crops, villages), FPO prices, date and stage, data sources, retrain, close season. |
 | **Track record** | Board, manager | How often past Safe promises were kept, a season replay you can step through, why adding up farms separately is wrong, and details for analysts. |
 | **Buyer report** (`/report`) | Buyers | A standalone, printable page with FPO totals only. No PIN needed and no member data. |
@@ -92,6 +108,11 @@ Not built, and not faked:
 .\run.ps1 -Reset     # regenerate data and models; resets demo contracts and WhatsApp reports
 ```
 
+```bash
+./run.sh             # macOS / Linux: the same steps
+./run.sh --reset
+```
+
 Manual setup on any OS:
 
 ```bash
@@ -103,7 +124,7 @@ cd backend && ../.venv/bin/python -m lakshya.seed        # data, backtest, model
 
 - **Staff PIN:** set `LAKSHYA_STAFF_PIN` to anything other than the default before real use.
 - **Frontend dev mode:** `cd frontend && npm run dev` serves http://localhost:5173 and proxies `/api` to port 8000.
-- **Tests:** `cd backend && ../.venv/bin/python -m pytest -q` (57 tests). They run against a temporary copy of the database.
+- **Tests:** `cd backend && ../.venv/bin/python -m pytest -q` (68 tests). They run against a temporary copy of the database.
 - **API docs:** http://127.0.0.1:8000/docs
 - **PostgreSQL:** set `DATABASE_URL=postgresql+psycopg://...` and install `psycopg[binary]`. SQLite is the default.
 - **Docker:** `docker build -t lakshya . && docker run -p 8000:8000 -e LAKSHYA_STAFF_PIN=... lakshya`. One container serves the app and the API.
@@ -123,7 +144,7 @@ backend/lakshya/
   seed.py        build everything                   db.py    schema (SQLAlchemy)
 backend/data/real/   cached real data (rain.csv)
 scripts/         fetch_rain.py, fetch_ndvi.py, contrast.py
-frontend/src/    React app: App.jsx (shell, router), pages/, ui.jsx, charts.jsx, i18n.jsx, styles.css
+frontend/src/    React app: App.jsx (router), shell.jsx (header, navbar, sheets), pages/, ui.jsx, charts.jsx, i18n.jsx, styles.css
 DESIGN.md        design direction, reasons and the colour contrast table
 ```
 
