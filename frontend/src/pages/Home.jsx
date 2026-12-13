@@ -28,7 +28,9 @@ export default function Home() {
   const name = cropName(meta, crop, lang);
   const cur = meta.crops.find((c) => c.key === crop);
   const n = meta.crops.length;
-  const noData = qA.error?.code === "no_data" && !qA.data;
+  // useQuery keeps the last data it had while a new path loads; after a crop switch that data belongs to the
+  // previous crop, so a "no data" answer for this crop must win over it.
+  const noData = qA.error?.code === "no_data" && (!qA.data || qA.stale);
   return (
     <div className="page home">
       <div className="crop-line">
