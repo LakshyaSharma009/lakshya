@@ -75,7 +75,7 @@ Status is never shown by colour alone: every chip has a word ("Signed", "Kept", 
 
 ## Icons
 
-Only icons that carry meaning: alert severity, delete, location, back, add, and the four area icons in the bottom tab bar (always with a label). No decorative icon beside headings. Every icon-only button has an `aria-label`.
+Only icons that carry meaning: alert severity, delete, location, back, add, close and sign out. The navbar uses text labels only; there is no bottom tab bar. No decorative icon beside headings. Every icon-only button has an `aria-label`.
 
 ## Words
 
